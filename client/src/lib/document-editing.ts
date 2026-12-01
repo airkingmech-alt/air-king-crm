@@ -1,3 +1,4 @@
+import { addOnFields, addOnServices, parseAddOnFields, quoteAddOnSnapshot, type QuoteAddOnFields } from "../../../shared/quote-addons";
 import { formatHomeownerEquipment } from "../../../shared/homeowner-equipment";
 import { buildManualQuoteOption, manualOptionInput } from "./manual-quote-options";
 import { potentialChampionRebates } from "../../../shared/champion-rebates";
@@ -26,7 +27,7 @@ function required(value: string, label: string, max = 2000) {
 export type QuoteOptionForm = Omit<QuoteOption, "customerPrice" | "features"> & { customerPrice: string; featureText: string; manualLaborText?: string; manualMaterialsText?: string };
 export type QuoteEditForm = {
   customerName: string; title: string; jobType: Quote["jobType"]; laborDescription: string;
-  laborCost: string; materialsCost: string; options: QuoteOptionForm[]; selectedAddOns: string[];
+  laborCost: string; materialsCost: string; options: QuoteOptionForm[]; selectedAddOns: string[]; addOnOffers?: QuoteAddOnFields[];
 };
 export function quoteEditForm(quote: Quote): QuoteEditForm {
   return { customerName: quote.customerName, title: quote.title, jobType: quote.jobType,
@@ -87,6 +88,15 @@ export function quoteEditChanges(quote: Quote, form: QuoteEditForm) {
     title: required(form.title, "Quote title"), jobType: form.jobType, laborDescription: form.laborDescription.trim(),
     laborCost: editMoney(form.laborCost, "Labor cost"), materialsCost: editMoney(form.materialsCost, "Materials cost"),
     options, selectedAddOns: [...form.selectedAddOns] };
+  if (form.addOnOffers !== undefined) {
+    if (quote.status !== "Draft") throw new Error("Only draft quotes can edit their offered add-ons.");
+    const offered = quoteAddOnSnapshot(form.addOnOffers.map(item => parseAddOnFields(item)));
+    if (JSON.stringify(offered.map(addOnFields)) !== JSON.stringify((quote.addOnCatalog || addOnServices).map(addOnFields))) {
+      changes.addOnCatalog = offered;
+      const ids = new Set(offered.map(item => item.id));
+      changes.selectedAddOns = form.selectedAddOns.filter(id => ids.has(id));
+    }
+  }
   // Only send changed fields: text edits never reprice old options or replace historical equipment.
   return Object.fromEntries(Object.entries(changes).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify((quote as any)[key])));
 }

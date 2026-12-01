@@ -1,7 +1,7 @@
 import { formatHomeownerEquipment } from "../../../shared/homeowner-equipment";
 import { buildManualQuoteOptions, type ManualQuoteOptionInput } from "./manual-quote-options";
 import { potentialChampionRebates } from "../../../shared/champion-rebates";
-import { addOnServices, buildRedlinkAddOnSnapshot, type RedlinkAddOnPrices } from "../../../shared/quote-addons";
+import { addOnServices, buildRedlinkAddOnSnapshot, quoteAddOnSnapshot, type AddOnService, type RedlinkAddOnPrices } from "../../../shared/quote-addons";
 import type { ReviewedQuoteMatch } from "./quote-matches";
 import { planAcOptions, approximateEfficiencyDisclosure } from "./ac-quote-options";
 import { pricebook, type PricebookItem } from "../data/pricebook";
@@ -43,6 +43,7 @@ export interface QuoteDraftInput {
   equipmentItems: string[];
   laborDescription?: string;
   selectedAddOns?: string[];
+  offeredAddOns?: AddOnService[];
   redlinkAddOnPrices?: RedlinkAddOnPrices;
 }
 
@@ -103,6 +104,8 @@ export function buildQuoteOptions(input: QuoteDraftInput, catalog: PricebookItem
 export function buildQuoteDraft(input: QuoteDraftInput, id: string, createdAt: string, catalog: PricebookItem[] = pricebook, matches?: readonly ReviewedQuoteMatch[]): Quote {
   const { options, unavailable, unavailableOptions } = buildQuoteOptions(input, catalog, matches);
   if (!input.manualOptions && input.redlinkAddOnPrices && Object.keys(input.redlinkAddOnPrices).length) throw new Error("RedLINK add-ons require manual quote options.");
+  if (input.offeredAddOns !== undefined && (!input.manualOptions || input.selectedAddOns?.length || input.redlinkAddOnPrices)) throw new Error("Use optional add-ons on manual quotes without preselecting them.");
+  const customOffers = input.offeredAddOns === undefined ? undefined : quoteAddOnSnapshot(input.offeredAddOns);
   const redlinkOffers = buildRedlinkAddOnSnapshot(input.redlinkAddOnPrices ?? {});
   const selectedOption = input.manualOptions ? options[0] : options.find(option => option.equipmentItems?.every((item, index) => item === input.equipmentItems[index])) || options[0];
   const pricing = calculateQuotePricing(selectedOption.equipmentCost || 0, selectedOption.laborCost ?? input.laborCost, selectedOption.materialsCost ?? input.materialsCost);
@@ -114,7 +117,7 @@ export function buildQuoteDraft(input: QuoteDraftInput, id: string, createdAt: s
     equipmentItems: [...(input.manualOptions ? selectedOption.equipmentItems || [] : input.equipmentItems)], equipmentSelectionMode: "explicit",
     laborDescription: input.laborDescription,
     selectedAddOns: [...(input.selectedAddOns || [])],
-    addOnCatalog: input.servicePrice !== undefined ? [] : [...addOnServices.map(addOn => ({ ...addOn })), ...redlinkOffers],
+    addOnCatalog: customOffers ?? (input.servicePrice !== undefined ? [] : [...addOnServices.map(addOn => ({ ...addOn })), ...redlinkOffers]),
     equipmentCost: pricing.equipmentCost, laborCost: pricing.laborCost,
     materialsCost: pricing.materialsCost, taxRate: pricing.taxRate,
     purchaseTax: pricing.purchaseTax, pricingVersion: "purchase-tax-v1",
