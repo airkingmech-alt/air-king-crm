@@ -37,3 +37,48 @@ export function buildRedlinkAddOnSnapshot(prices: RedlinkAddOnPrices): AddOnServ
     return [{ id, name, price, description, icon }];
   });
 }
+
+export const maxQuoteAddOns = 20;
+export const maxLibraryAddOns = 100;
+export type QuoteAddOnTemplate = Omit<AddOnService, "price"> & { price: number | null };
+export type QuoteAddOnFields = Omit<AddOnService, "price"> & { price: string };
+
+export const defaultQuoteAddOnTemplates: QuoteAddOnTemplate[] = [
+  ...addOnServices.map(item => ({ ...item })),
+  ...redlinkQuoteAddOns.map(({ id, name, description, icon }) => ({ id, name, description, icon, price: null })),
+];
+
+export function addOnFields({ id, name, description, icon, price }: QuoteAddOnTemplate): QuoteAddOnFields {
+  return { id, name, description, icon, price: price === null ? "" : String(price) };
+}
+
+export function parseAddOnFields(fields: QuoteAddOnFields, allowBlank: true): QuoteAddOnTemplate;
+export function parseAddOnFields(fields: QuoteAddOnFields, allowBlank?: false): AddOnService;
+export function parseAddOnFields(fields: QuoteAddOnFields, allowBlank = false): QuoteAddOnTemplate {
+  const value = fields.price.trim();
+  if (allowBlank && !value) return { ...checkedAddOnDetails(fields), price: null };
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) throw new Error("Enter an installed price in dollars and cents.");
+  return { ...checkedAddOnDetails(fields), price: checkAddOnPrice(Number(value)) };
+}
+
+function checkedAddOnDetails(item: Omit<AddOnService, "price">) {
+  const { id, icon } = item;
+  const name = item.name.trim(), description = item.description.trim();
+  if (name.length < 1 || name.length > 120) throw new Error("Enter a service name of 1 to 120 characters.");
+  if (description.length > 500) throw new Error("Keep the description to 500 characters or fewer.");
+  if (!/^[a-z0-9-]{1,80}$/.test(id) || !/^[a-z0-9-]{1,30}$/.test(icon)) throw new Error("Invalid add-on reference.");
+  return { id, name, description, icon };
+}
+
+function checkAddOnPrice(price: number) {
+  const cents = Math.round(price * 100);
+  if (!Number.isFinite(price) || price < 0 || price > 1000000 || Math.abs(price * 100 - cents) > 0.000001) {
+    throw new Error("Installed price must be $0 to $1,000,000, with at most two decimals.");
+  }
+  return cents / 100;
+}
+
+export function quoteAddOnSnapshot(items: readonly AddOnService[]): AddOnService[] {
+  if (items.length > maxQuoteAddOns || new Set(items.map(item => item.id)).size !== items.length) throw new Error("Choose up to 20 distinct add-ons.");
+  return items.map(item => ({ ...checkedAddOnDetails(item), price: checkAddOnPrice(item.price) }));
+}

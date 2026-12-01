@@ -1,3 +1,4 @@
+import { QuoteAddOnLibraryButton } from "@/components/quote-addon-library";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Plus, ArrowLeft } from "lucide-react";
@@ -67,7 +68,7 @@ export default function Quotes() {
             {quotes.filter((q) => q.status === "Quote Sent").length} pending
           </p>
         </div>
-        <div className="flex gap-2"><Link href="/quotes/new-house"><Button size="sm" variant="outline">New House Quote</Button></Link><Button size="sm" className="bg-primary text-primary-foreground" onClick={() => setShowBuilder(true)}><Plus size={16} className="mr-1.5" />New Quote</Button></div>
+        <div className="flex flex-wrap gap-2"><QuoteAddOnLibraryButton /><Link href="/quotes/new-house"><Button size="sm" variant="outline">New House Quote</Button></Link><Button size="sm" className="bg-primary text-primary-foreground" onClick={() => setShowBuilder(true)}><Plus size={16} className="mr-1.5" />New Quote</Button></div>
       </div>
 
       <Input aria-label="Search quotes" placeholder="Search number, customer or title" value={search} onChange={event => setSearch(event.target.value)} />

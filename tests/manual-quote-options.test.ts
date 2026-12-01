@@ -83,3 +83,16 @@ test('RedLINK offers can be made independently or together without changing base
  assert.equal(before.addOnCatalog!.some(i=>i.id.startsWith('redlink')),false);
  for(const price of [0,-1,NaN,Infinity,0.001]) assert.throws(()=>buildQuoteDraft({...normal,redlinkAddOnPrices:{[indoor]:price}},'TEST','2026-12-01'),/positive installed selling price/);
 });
+
+test("manual optional offers snapshot only the chosen services and do not preselect or reprice base", () => {
+ const normal = {customerId:'synthetic',customerName:'Test',title:'Choose a package',jobType:'Changeout',equipmentItems:[],equipmentCost:0,laborCost:0,materialsCost:0,manualOptions:[base()]};
+ const offers = [{id:"custom-a",name:"  Fresh air help  ",description:" Optional",price:207.50,icon:"package"},{id:"custom-b",name:"No-charge upgrade",description:"",price:0,icon:"package"}];
+ const draft = buildQuoteDraft({...normal,offeredAddOns:offers},'TEST','2026-12-01');
+ assert.deepEqual(draft.options, buildQuoteDraft(normal,'TEST','2026-12-01').options);
+ assert.deepEqual(draft.selectedAddOns, []);
+ assert.deepEqual(draft.addOnCatalog, [{...offers[0],name:"Fresh air help",description:"Optional"},offers[1]]);
+ offers[0].price = 999;
+ assert.equal(publicFields('quote',draft).addOnCatalog[0].price, 207.50);
+ assert.deepEqual(buildQuoteDraft({...normal,offeredAddOns:[]},'TEST','2026-12-01').addOnCatalog,[]);
+ assert.throws(()=>buildQuoteDraft({...normal,offeredAddOns:offers,selectedAddOns:["custom-a"]},'TEST','2026-12-01'),/without preselecting/);
+});

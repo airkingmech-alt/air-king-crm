@@ -79,6 +79,8 @@ before(async () => {
   assert.ok(migration, "editing migration exists");
   await pg.exec(await readFile("supabase/migrations/" + migration, "utf8"));
   await pg.exec(await readFile("supabase/migrations/20261027215028_four_quote_options.sql", "utf8"));
+  const library = (await readdir("supabase/migrations")).find(name => name.endsWith("_editable_quote_addon_library.sql"))!;
+  await pg.exec(await readFile("supabase/migrations/" + library, "utf8"));
   afterUpgrade = (await pg.query("select 'quote' kind,to_jsonb(q) row from quotes q union all select 'invoice',to_jsonb(i) from invoices i")).rows;
 });
 after(() => pg.close());
@@ -455,4 +457,50 @@ test('manual option costs, warranties and overrides persist through database rel
   assert.equal(billed.quoteAcceptance.option.rebateConfirmed,config.rebateConfirmed);
   await assert.rejects(edit('quote',accepted,{options},id),/locked|accepted/i);
  }
+});
+
+
+const customAddOn = { id: "custom-fresh-air", name: "Fresh air control", description: "Install and configure", price: 175.25, icon: "package" };
+test("draft add-on edits persist a priced copy and are audited; saved acceptance uses that copy", async () => {
+  const first = await stored("quote", "q");
+  const changed = await edit("quote", first, { addOnCatalog: [customAddOn], selectedAddOns: [customAddOn.id] });
+  assert.deepEqual(changed.addOnCatalog, [customAddOn]);
+  assert.deepEqual(changed.editHistory[0].changedFields, ["selectedAddOns", "addOnCatalog"]);
+  assert.equal(changed.options[0].customerPrice, 136.25);
+  const approved = (await pg.query<Data>("select crm_build_accepted_scope($1::jsonb) scope", [JSON.stringify(changed)])).rows[0].scope;
+  assert.equal(approved.amount, 311.50);
+  assert.deepEqual(approved.addOns, [customAddOn]);
+  await assert.rejects(edit("quote", changed, { addOnCatalog: [] }), /selection does not match/);
+  const removed = await edit("quote", changed, { addOnCatalog: [], selectedAddOns: [] });
+  assert.deepEqual(publicFields("quote", removed).addOnCatalog, []);
+  await assert.rejects(edit("quote", changed, { addOnCatalog: [customAddOn] }), /record changed/i);
+});
+
+test("invalid add-on snapshots fail on insert and edit; sent/accepted catalogs cannot be rewritten", async () => {
+  const invalid = [[{ ...customAddOn, price: 1.005 }], [{ ...customAddOn, price: null }], [customAddOn, customAddOn], [{ ...customAddOn, vendorCost: 50 }]];
+  const first = await stored("quote", "q");
+  for (const addOnCatalog of invalid) {
+    await assert.rejects(insert("quotes", quote({ id: "invalid", addOnCatalog })), /add-on/);
+    await assert.rejects(edit("quote", first, { addOnCatalog }), /add-on/);
+  }
+  const sent = await insert("quotes", quote({ id: "sent", status: "Quote Sent" }));
+  await assert.rejects(edit("quote", sent, { addOnCatalog: [customAddOn] }), /Only draft/);
+  const accepted = await insert("quotes", quote({ id: "accepted-add-on", status: "Won", addOnCatalog: [customAddOn], selectedAddOns: [customAddOn.id] }));
+  await assert.rejects(edit("quote", accepted, { addOnCatalog: [] }), /locked/);
+  assert.equal((await stored("quote", accepted.id)).acceptedScope.amount, 311.50);
+});
+
+test("the library table does not grant direct access to browser roles", async () => {
+  for (const role of ["anon", "authenticated"]) {
+    for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+      const result = await pg.query<Data>("select has_table_privilege($1, 'public.quote_addon_libraries', $2) allowed", [role, privilege]);
+      assert.equal(result.rows[0].allowed, false);
+    }
+  }
+  const result = await pg.query<Data>("select relrowsecurity from pg_class where oid='public.quote_addon_libraries'::regclass");
+  assert.equal(result.rows[0].relrowsecurity, true);
+  const version = crypto.randomUUID();
+  await asRole("service_role", "insert into quote_addon_libraries(company_id,version,items) values('airking',$1,$2) on conflict do nothing", [version, JSON.stringify([customAddOn])]);
+  const rows = await asRole("service_role", "select items from quote_addon_libraries where company_id='airking'");
+  assert.deepEqual(rows[0].items, [customAddOn]);
 });

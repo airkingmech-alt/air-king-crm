@@ -1,3 +1,5 @@
+import { addOnFields } from "@shared/quote-addons";
+import { QuoteAddOnPicker } from "@/components/quote-addon-library";
 import { potentialChampionRebates, championRebateSummary } from "../../../shared/champion-rebates";
 import { QuoteRebates } from "./quote-rebates";
 import { refreshManualOption } from "@/lib/document-editing";
@@ -130,7 +132,11 @@ export function QuoteEditor({ quote }: { quote: Quote }) {
               {option.manualConfiguration && form.options.length < 4 && <Button type="button" variant="outline" onClick={() => { const tier = (["Value", "Good", "Better", "Best"] as const).find(t => !form.options.some(o => o.tier === t))!; setForm({ ...form, options: [...form.options, { ...structuredClone(option), tier, label: `${option.label} copy`, rebateConfirmed: false, rebateOffer: undefined }] }); }}>Duplicate option</Button>}
             </section>)}
             {form.options.length < 4 && <Button variant="outline" type="button" onClick={() => { const tier = (["Value", "Good", "Better", "Best"] as const).find(tier => !form.options.some(option => option.tier === tier))!; setForm({ ...form, options: [...form.options, { ...(form.options.every(o => o.manualConfiguration) ? { manualConfiguration: true, laborCost: 1200, materialsCost: 450, manualLaborText: "1200", manualMaterialsText: "450", partsWarranty: false, laborWarranty: false, rebateConfirmed: false } : {}), tier, label: `Option ${form.options.length + 1}`, equipment: "", efficiency: "Matched-system efficiency to be verified", totalCost: 0, customerPrice: "", featureText: "", equipmentItems: [] }] }); }}><Plus size={14} className="mr-1.5" />Add option</Button>}
-            <section className="space-y-2"><h3 className="font-semibold text-sm">Selected add-ons</h3>{(quote.addOnCatalog || addOnServices).map(addon => <label key={addon.id} className="flex gap-2 items-start text-sm"><input type="checkbox" className="mt-1" checked={form.selectedAddOns.includes(addon.id)} onChange={event => setForm({ ...form, selectedAddOns: event.target.checked ? [...form.selectedAddOns, addon.id] : form.selectedAddOns.filter(id => id !== addon.id) })} /><span>{addon.name} · {fmtCurrencyExact(addon.price)}</span></label>)}</section>
+            {original?.status === "Draft" && <QuoteAddOnPicker items={form.addOnOffers ?? (original.addOnCatalog || addOnServices).map(addOnFields)} onChange={items => {
+              const ids = new Set(items.map(item => item.id));
+              setForm(current => ({ ...current, addOnOffers: items, selectedAddOns: current.selectedAddOns.filter(id => ids.has(id)) }));
+            }} />}
+            <section className="space-y-2"><h3 className="font-semibold text-sm">Preselected add-ons</h3>{(form.addOnOffers ?? ((original || quote).addOnCatalog || addOnServices)).map(addon => <label key={addon.id} className="flex gap-2 items-start text-sm"><input type="checkbox" className="mt-1" checked={form.selectedAddOns.includes(addon.id)} onChange={event => setForm({ ...form, selectedAddOns: event.target.checked ? [...form.selectedAddOns, addon.id] : form.selectedAddOns.filter(id => id !== addon.id) })} /><span>{addon.name} · {addon.price === "" ? "Enter a price" : fmtCurrencyExact(Number(addon.price))}</span></label>)}</section>
           </fieldset>
           {error && <p role="alert" className="text-sm text-destructive" data-testid="document-edit-error">{error}</p>}
           <DialogFooter className="gap-2"><Button type="button" variant="outline" disabled={saving} onClick={() => setOriginal(null)}>Cancel</Button><Button type="submit" disabled={saving} data-testid="button-save-quote">{saving ? "Saving…" : "Save Quote"}</Button></DialogFooter>

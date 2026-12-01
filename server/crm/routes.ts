@@ -1,3 +1,4 @@
+import { registerQuoteAddOnLibrary } from "./quote-addon-library";
 import { quoteEfficiencyDeliveryBody } from '../../shared/quote-efficiency';
 import { documentNumber } from "../../shared/document-number";
 import {registerTextMessages} from "./text-messages";
@@ -116,6 +117,7 @@ async function authorizedLeadSource(req: Request, source: string) {
 }
 
 export function registerCrm(app: Express) {
+  registerQuoteAddOnLibrary(app);
   registerTextMessages(app);
   registerAcceptedQuotes(app);
   registerCustomerImport(app);

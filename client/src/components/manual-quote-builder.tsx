@@ -1,4 +1,5 @@
-import { buildRedlinkAddOnSnapshot, redlinkQuoteAddOns, type RedlinkAddOnId, type RedlinkAddOnPrices } from "../../../shared/quote-addons";
+import { parseAddOnFields, quoteAddOnSnapshot, type QuoteAddOnFields } from "@shared/quote-addons";
+import { QuoteAddOnPicker } from "@/components/quote-addon-library";
 import { useState } from "react";
 import { Copy, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { useData } from "@/context/data-context";
 import { useToast } from "@/hooks/use-toast";
 import { guardSave } from "@/lib/confirmed-save";
 import { buildManualQuoteOption, type ManualQuoteOptionInput } from "@/lib/manual-quote-options";
-import { pricebook, addOnServices, type EquipmentCategory, type PricebookItem } from "@/data/pricebook";
+import { pricebook, type EquipmentCategory, type PricebookItem } from "@/data/pricebook";
 import { fmtCurrencyExact, type Quote } from "@/data/mock-data";
 import { documentNumber } from "@shared/document-number";
 import { potentialChampionRebates, championRebateSummary } from "@shared/champion-rebates";
@@ -123,17 +124,15 @@ export function ManualQuoteBuilder({ customerId, jobType = "Changeout", onCancel
   const [options, setOptions] = useState<OptionForm[]>([]);
   const [title, setTitle] = useState("Equipment installation options");
   const [description, setDescription] = useState("Remove old equipment and install the equipment listed in the selected option. Reconnect applicable utilities and controls, complete startup, and clean the work area.");
-  const [addOns, setAddOns] = useState<string[]>([]);
-  const [redlink, setRedlink] = useState<Partial<Record<RedlinkAddOnId, string>>>({});
-  const redlinkAddOnPrices: RedlinkAddOnPrices = Object.fromEntries(Object.entries(redlink).map(([id, price]) => [id, Number(price)]));
+  const [addOns, setAddOns] = useState<QuoteAddOnFields[]>([]);
   const [scopeNotes, setScopeNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const updateOptions = (next: OptionForm[]) => setOptions(next.map((option, index) => ({ ...option, tier: tiers[index] })));
   const addOption = () => updateOptions([...options, { key: Date.now(), tier: tiers[options.length], label: `Option ${options.length + 1}`, equipmentItems: [], laborCost: "1200", materialsCost: "450", partsWarranty: false, laborWarranty: false, rebateConfirmed: false, override: false, customerPriceOverride: "" }]);
   let valid = options.length > 0;
   try { options.forEach(option => buildManualQuoteOption(optionInput(option))); } catch { valid = false; }
-  let validRedlink = true;
-  try { buildRedlinkAddOnSnapshot(redlinkAddOnPrices); } catch { validRedlink = false; }
+  let addOnError = "";
+  try { quoteAddOnSnapshot(addOns.map(item => parseAddOnFields(item))); } catch (e) { addOnError = (e as Error).message; }
   return <div className="space-y-5" data-testid="manual-quote-builder">
     <div className="space-y-2"><h2 className="font-semibold">Build your options</h2><p className="text-sm text-muted-foreground">Add up to four independent options. The customer chooses one; their prices are never combined.</p></div>
     <Label className="block">Quote title<Input className="mt-1" maxLength={2000} value={title} onChange={e => setTitle(e.target.value)} /></Label>
@@ -144,30 +143,19 @@ export function ManualQuoteBuilder({ customerId, jobType = "Changeout", onCancel
         onRemove={() => updateOptions(options.filter((_, i) => i !== index))} />)}
       <Button type="button" variant="outline" disabled={options.length >= 4} onClick={addOption} data-testid="add-quote-option"><Plus size={16} className="mr-1" />Add option</Button>
       <p className="text-xs text-muted-foreground">The description helper below writes shared installation scope. Alternative equipment remains listed separately in each option.</p>
-      <LaborDescriptionBuilder equipment={[]} addOns={addOnServices.filter(addOn => addOns.includes(addOn.id))} scope={scopeNotes} onScopeChange={setScopeNotes} onApply={setDescription} />
+      <LaborDescriptionBuilder equipment={[]} addOns={[]} scope={scopeNotes} onScopeChange={setScopeNotes} onApply={setDescription} />
       <Label className="block">Shared scope of work<Textarea className="mt-1" rows={4} maxLength={10000} value={description} onChange={e => setDescription(e.target.value)} /><span className="text-xs text-muted-foreground">Applies to whichever option the customer chooses. Each option lists its own equipment.</span></Label>
-      <Card><CardHeader><CardTitle className="text-sm">Customer add-on choices</CardTitle></CardHeader><CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">{addOnServices.map(addOn => <label key={addOn.id} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={addOns.includes(addOn.id)} onChange={e => setAddOns(e.target.checked ? [...addOns, addOn.id] : addOns.filter(id => id !== addOn.id))} /><span>{addOn.name} — {fmtCurrencyExact(addOn.price)}</span></label>)}</CardContent></Card>
-      <Card><CardHeader><CardTitle className="text-sm">RedLINK add-ons</CardTitle></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
-        <p className="text-xs text-muted-foreground sm:col-span-2">Offer either or both. Enter a separate installed selling price for each. These are optional for the customer and not included in the base system price.</p>
-        {redlinkQuoteAddOns.map(item => <div className="space-y-2" key={item.id}>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={redlink[item.id] !== undefined}
-            onChange={e => { const checked = e.target.checked; setRedlink(current => { const next = { ...current }; if (checked) next[item.id] = ""; else delete next[item.id]; return next; }); }} />{item.name}</label>
-          {redlink[item.id] !== undefined && <>
-            <Label className="block">Installed price: {item.name}<Input className="mt-1" type="number" min="0.01" step="0.01" value={redlink[item.id]} onChange={e => setRedlink({ ...redlink, [item.id]: e.target.value })} /></Label>
-            <p className="text-xs text-muted-foreground">Parts-only selling estimate: {fmtCurrencyExact(item.partsOnlyEstimate)}. Add job-specific wiring, setup and labor before quoting.</p>
-          </>}
-        </div>)}
-        {!validRedlink && <p role="status" className="text-xs text-muted-foreground sm:col-span-2">Enter a valid installed selling price for each checked RedLINK add-on.</p>}
-      </CardContent></Card>
+      <QuoteAddOnPicker items={addOns} onChange={setAddOns} />
+      {addOnError && <p role="status" className="text-sm text-destructive">{addOnError}</p>}
     </fieldset>
     {options.some(option => option.rebateConfirmed) && <QuoteRebateTerms />}
-    <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button><Button type="button" data-testid="button-generate-quote" disabled={saving || !valid || !validRedlink || !customerId || !title.trim() || !description.trim()} onClick={guardSave("create-manual-quote", async () => {
+    <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button><Button type="button" data-testid="button-generate-quote" disabled={saving || !valid || !!addOnError || !customerId || !title.trim() || !description.trim()} onClick={guardSave("create-manual-quote", async () => {
       const customer = customers.find(c => c.id === customerId);
       if (!customer) throw new Error("Select a customer before saving.");
       setSaving(true);
       try {
         const manualOptions = options.map(optionInput), first = manualOptions[0];
-        const quote = await createQuote({ customerId, customerName: customer.name, jobType, title: title.trim(), laborDescription: description.trim(), equipmentItems: first.equipmentItems, equipmentCost: 0, laborCost: first.laborCost, materialsCost: first.materialsCost, selectedAddOns: addOns, redlinkAddOnPrices, manualOptions });
+        const quote = await createQuote({ customerId, customerName: customer.name, jobType, title: title.trim(), laborDescription: description.trim(), equipmentItems: first.equipmentItems, equipmentCost: 0, laborCost: first.laborCost, materialsCost: first.materialsCost, offeredAddOns: addOns.map(item => parseAddOnFields(item)), manualOptions });
         toast({ title: "Draft quote saved", description: `${documentNumber(quote)} saved with ${manualOptions.length} independent option${manualOptions.length === 1 ? "" : "s"}.` });
         onSaved(quote);
       } finally { setSaving(false); }
