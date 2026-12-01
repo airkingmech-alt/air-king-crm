@@ -66,3 +66,20 @@ test('manual equipment has an explicit cost, stays private, does not manufacture
  assert.deepEqual(manualOptionInput(o).manualEquipment,[manual]);
  assert.throws(()=>buildManualQuoteOption(base({equipmentItems:[],manualEquipment:[manual],rebateConfirmed:true}),pricebook,'2026-10-27'),/No current suggested rebate/);
 });
+
+test('RedLINK offers can be made independently or together without changing base prices or preselecting them', () => {
+ const normal = {customerId:'synthetic',customerName:'Test',title:'Choose a package',jobType:'Changeout',equipmentItems:[],equipmentCost:0,laborCost:0,materialsCost:0,manualOptions:[base()]};
+ const before = buildQuoteDraft(normal,'TEST','2026-12-01');
+ const indoor = "redlink-indoor-kit", outdoor = "redlink-outdoor-module";
+ for(const prices of [{[indoor]:950}, {[outdoor]:275.25}, {[indoor]:950,[outdoor]:275.25}]) {
+  const draft = buildQuoteDraft({...normal,redlinkAddOnPrices:prices},'TEST','2026-12-01');
+  assert.equal(draft.options[0].customerPrice,before.options[0].customerPrice);
+  assert.deepEqual(draft.selectedAddOns, []);
+  assert.deepEqual(draft.addOnCatalog!.filter(i=>i.id.startsWith('redlink')).map(i=>[i.id,i.price]),Object.entries(prices));
+  const publicQuote=publicFields('quote',JSON.parse(JSON.stringify(draft)));
+  assert.deepEqual(publicQuote.addOnCatalog.filter((i:{id:string})=>i.id.startsWith('redlink')).map((i:{id:string;price:number})=>[i.id,i.price]),Object.entries(prices));
+  assert.equal(JSON.stringify(publicQuote).includes('partsOnlyEstimate'),false);
+ }
+ assert.equal(before.addOnCatalog!.some(i=>i.id.startsWith('redlink')),false);
+ for(const price of [0,-1,NaN,Infinity,0.001]) assert.throws(()=>buildQuoteDraft({...normal,redlinkAddOnPrices:{[indoor]:price}},'TEST','2026-12-01'),/positive installed selling price/);
+});
