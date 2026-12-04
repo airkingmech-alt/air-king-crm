@@ -5,6 +5,7 @@ import {
   DocumentActions,
   InvoicePayments,
 } from "@/components/document-actions";
+import { InvoicePdfButton } from "@/components/invoice-pdf-button";
 import { BrandedInvoice } from "@/components/branded-invoice";
 import { Link, useParams } from "wouter";
 import { ArrowLeft, Calendar, Check, FileText, User } from "lucide-react";
@@ -44,6 +45,7 @@ export default function InvoiceView() {
           </Link>
           <div className="flex flex-wrap gap-2">
             <InvoiceEditor key={invoice.id} invoice={invoice} />
+            <InvoicePdfButton key={invoice.id + "-pdf"} invoice={invoice} />
               <DeleteRecord kind="invoice" record={invoice} destination="/invoices" />
             {invoice.quoteId && (
               <Link href={`/proposals/${invoice.quoteId}`}>
@@ -70,6 +72,7 @@ export default function InvoiceView() {
           <BrandedInvoice
             invoiceNumber={documentNumber(invoice)}
             customerName={invoice.customerName}
+            billingAddress={invoice.billingAddress}
             projectName={invoice.projectName}
             constructionStage={invoice.constructionStage}
             status={invoice.status}

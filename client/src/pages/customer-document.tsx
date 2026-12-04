@@ -362,6 +362,7 @@ export default function CustomerDocument() {
               <BrandedInvoice
                 invoiceNumber={d.number}
                 customerName={d.customerName}
+                billingAddress={d.billingAddress}
             projectName={d.projectName}
             constructionStage={d.constructionStage}
                 status={d.status}

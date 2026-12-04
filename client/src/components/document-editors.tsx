@@ -1,3 +1,4 @@
+import { customerInvoiceAddresses, INVOICE_ADDRESS_MAX } from "@shared/invoice-address";
 import { addOnFields } from "@shared/quote-addons";
 import { QuoteAddOnPicker } from "@/components/quote-addon-library";
 import { potentialChampionRebates, championRebateSummary } from "../../../shared/champion-rebates";
@@ -147,7 +148,8 @@ export function QuoteEditor({ quote }: { quote: Quote }) {
 }
 
 export function InvoiceEditor({ invoice }: { invoice: Invoice }) {
-  const { acceptSavedRecord, workOrders } = useData();
+  const { acceptSavedRecord, workOrders, customers } = useData();
+  const savedAddresses = customerInvoiceAddresses(customers?.find(customer => customer.id === invoice.customerId)).options;
   const { toast } = useToast();
   const [original, setOriginal] = useState<Invoice | null>(null);
   const [form, setForm] = useState(() => invoiceEditForm(invoice));
@@ -176,6 +178,16 @@ export function InvoiceEditor({ invoice }: { invoice: Invoice }) {
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             {locked && <div className="rounded-md bg-amber-50 text-amber-950 p-3 text-sm">This invoice uses accepted quote pricing. Project details and the due date can be edited here. To change the approved scope or price, open the quote and create a draft revision.{invoice.quoteId && <Link href={`/proposals/${invoice.quoteId}`} className="ml-1 underline">Open Quote</Link>}</div>}
             <Field label="Customer name on invoice"><Input value={form.customerName} disabled={locked} maxLength={300} required onChange={event => setForm({ ...form, customerName: event.target.value })} /></Field>
+            <Field label="Billing address on invoice"><Textarea value={form.billingAddress} rows={3} maxLength={INVOICE_ADDRESS_MAX} placeholder={"Street address\nCity, state ZIP"} aria-describedby="invoice-billing-address-hint" onChange={event => setForm({ ...form, billingAddress: event.target.value })} /></Field>
+            <div className="flex flex-wrap gap-2">
+              {savedAddresses.length === 1 && <Button type="button" variant="outline" size="sm" onClick={() => setForm({ ...form, billingAddress: savedAddresses[0] })}>Use saved address</Button>}
+              {savedAddresses.length > 1 && <select aria-label="Use a saved customer address" className={selectClass} value="" onChange={event => { const value = savedAddresses[Number(event.target.value)]; if (value) setForm({ ...form, billingAddress: value }); }}>
+                <option value="" disabled>Use a saved customer address</option>
+                {savedAddresses.map((address, index) => <option key={address} value={index}>{address.replaceAll("\n", ", ")}</option>)}
+              </select>}
+              <Button type="button" variant="ghost" size="sm" disabled={!form.billingAddress} onClick={() => setForm({ ...form, billingAddress: "" })}>Remove address</Button>
+            </div>
+            <p id="invoice-billing-address-hint" className="text-xs text-muted-foreground">Changes apply only to this invoice, including its customer link and PDF. They do not change the customer profile.</p>
             <Field label="Project name"><Input value={form.projectName} maxLength={200} onChange={event => setForm({ ...form, projectName: event.target.value })} /></Field>
             <div className="grid gap-3 sm:grid-cols-2"><Field label="Construction stage"><select className={selectClass} value={form.constructionStage} onChange={event => setForm({ ...form, constructionStage: event.target.value })}><option value="">Not applicable</option><option>Rough-in</option><option>Finish</option></select></Field><Field label="Due date"><Input type="date" value={form.dueDate} required onChange={event => setForm({ ...form, dueDate: event.target.value })} /></Field></div>
             <section className="space-y-3"><h3 className="font-semibold text-sm">Invoice items</h3>{form.items.map((item, index) => <div key={index} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_130px_auto]">

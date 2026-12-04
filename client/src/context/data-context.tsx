@@ -86,6 +86,7 @@ interface DataContextValue {
   createInvoice: (data: {
     customerId: string;
     customerName: string;
+    billingAddress?: string;
     amount: number;
     description: string;
     projectName?: string;
@@ -416,6 +417,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (data: {
       customerId: string;
       customerName: string;
+      billingAddress?: string;
       amount: number;
       description: string;
       projectName?: string;
@@ -433,6 +435,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         id: createId("INV-",data),
         customerId: data.customerId,
         customerName: data.customerName,
+        ...(data.billingAddress === undefined ? {} : { billingAddress: data.billingAddress }),
         workOrderId: data.workOrderId,
         quoteId: data.quoteId,
         equipmentItems: data.equipmentItems,

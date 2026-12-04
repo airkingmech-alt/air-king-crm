@@ -33,6 +33,7 @@ export function BrandedInvoice({
   projectName,
   constructionStage,
   customerName,
+  billingAddress,
   status,
   dueDate,
   sentDate,
@@ -45,6 +46,7 @@ export function BrandedInvoice({
   projectName?: string;
   constructionStage?: string;
   customerName: string;
+  billingAddress?: string;
   status: string;
   dueDate: string;
   sentDate?: string;
@@ -115,6 +117,7 @@ export function BrandedInvoice({
             <p className="mt-1 font-semibold" data-testid="text-customer-name">
               {customerName}
             </p>
+            {billingAddress && <address className="mt-1 whitespace-pre-line break-words text-sm not-italic text-muted-foreground [overflow-wrap:anywhere]" data-testid="invoice-billing-address">{billingAddress}</address>}
           </div>
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">

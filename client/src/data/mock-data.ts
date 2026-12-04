@@ -183,6 +183,8 @@ export interface WorkOrder {
 }
 
 export interface Invoice {
+  /** Saved per invoice; an empty value deliberately omits the address. */
+  billingAddress?: string;
   documentNumber?: string;
   cardFeePercent?: number;
   projectName?: string;

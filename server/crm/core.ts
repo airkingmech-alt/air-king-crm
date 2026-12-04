@@ -179,6 +179,7 @@ export function publicFields(kind: string, data: Row): Row {
   if (kind === "invoice")
     return {
       number: documentNumber(data),
+      billingAddress: typeof data.billingAddress === "string" && data.billingAddress.trim() ? data.billingAddress : undefined,
       projectName: data.projectName,
       constructionStage: data.constructionStage,
       customerName: data.customerName,

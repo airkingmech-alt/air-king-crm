@@ -1,16 +1,18 @@
+import { Textarea } from "@/components/ui/textarea";
+import { customerInvoiceAddresses, INVOICE_ADDRESS_MAX, INVOICE_ADDRESS_MAX_LINES, normalizeInvoiceAddress } from "@shared/invoice-address";
 import { documentNumber } from "../../../shared/document-number";
 import { isUnpaidInvoice } from "../../../shared/dashboard";
 import { useQuery } from "@tanstack/react-query";
 import { canAccess } from "../../../shared/access";
 import { prepareInvoiceLines, saveInvoiceThenSend } from "../../../shared/invoice-workflow";
 import { guardSave } from "@/lib/confirmed-save";
+import { InvoicePdfButton } from "@/components/invoice-pdf-button";
 import { DocumentActions } from "@/components/document-actions";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
   Search,
   DollarSign,
-  Download,
   Send,
   Plus,
   Copy,
@@ -135,6 +137,10 @@ export default function Invoices() {
     dueDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
   });
 
+  const [addressOverride, setAddressOverride] = useState<string | undefined>();
+  const invoiceAddresses = customerInvoiceAddresses(customers.find(customer => customer.id === form.customer));
+  const invoiceAddress = addressOverride ?? invoiceAddresses.defaultAddress;
+
   useEffect(()=>{
     const job=workOrders.find(w=>w.id===initialJobId);
     if(!job || initializedJob.current)return;
@@ -203,6 +209,9 @@ export default function Invoices() {
     }
     if(constructionStage && !projectName.trim())throw new Error("Enter the house address or project / lot name.");
     const {items:cleanItems,amount}=prepareInvoiceLines(lineItems);
+    const billingAddress = normalizeInvoiceAddress(invoiceAddress);
+    if (Array.from(billingAddress).length > INVOICE_ADDRESS_MAX || billingAddress.split("\n").length > INVOICE_ADDRESS_MAX_LINES)
+      throw new Error("Enter an address up to four lines and 300 characters.");
     if(includeCardFee && (!cardFeePercent.trim() || !Number.isFinite(Number(cardFeePercent)) || Number(cardFeePercent)<0 || Number(cardFeePercent)>3)) throw new Error("Enter a fee between 0% and 3%.");
     setSaving(true);
     try {
@@ -210,6 +219,7 @@ export default function Invoices() {
       const outcome = await saveInvoiceThenSend(() => createInvoice({
         customerId: form.customer,
         customerName: custName,
+        billingAddress,
         amount,
         cardFeePercent: includeCardFee ? Number(cardFeePercent) : 0,
         description: cleanItems[0].description,
@@ -229,7 +239,7 @@ export default function Invoices() {
         setShowCreateDialog(false);
         setForm({customer:"",description:"",amount:"",dueDate:new Date(Date.now()+30*86400000).toISOString().slice(0,10)});
         setLineItems([{description:"",quantity:"1",unitPrice:""}]);
-        setInvoiceEquipment([]);setCatalogEquipment([]);
+        setInvoiceEquipment([]);setCatalogEquipment([]);setAddressOverride(undefined);
         setIncludeCardFee(true);setCardFeePercent("3");
         setWorkOrderId("");setProjectName("");setConstructionStage("");
       }, sendNow ? async invoice => {
@@ -424,25 +434,7 @@ export default function Invoices() {
                       >
                         <Send size={11} className="mr-1" /> Send
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-[10px] h-7 px-2"
-                        onClick={() => {
-                          window.open(
-                            `${window.location.origin}/#/invoices/view/${inv.id}`,
-                            "_blank",
-                          );
-                          toast({
-                            title: "Opening invoice",
-                            description:
-                              "Use your browser's print option (Ctrl/Cmd+P) on the invoice page to save it as a PDF.",
-                          });
-                        }}
-                        data-testid={`button-download-invoice-${inv.id}`}
-                      >
-                        <Download size={11} className="mr-1" /> PDF
-                      </Button>
+                      <InvoicePdfButton invoice={inv} compact />
                     </div>
                   </div>
                 </div>
@@ -498,10 +490,19 @@ export default function Invoices() {
               <Label>Customer *</Label>
               <CustomerCombobox
                 value={form.customer}
-                onChange={(v) => {setForm({ ...form, customer: v });setWorkOrderId("");}}
+                onChange={(v) => {setForm({ ...form, customer: v });setAddressOverride(undefined);setWorkOrderId("");}}
                 testId="select-invoice-customer"
               />
             </div>
+            {form.customer && <div className="space-y-2">
+              <Label htmlFor="new-invoice-address">Billing address on invoice</Label>
+              <Textarea id="new-invoice-address" value={invoiceAddress} rows={2} maxLength={INVOICE_ADDRESS_MAX} onChange={event => setAddressOverride(event.target.value)} />
+              {invoiceAddresses.options.length > 1 && <select aria-label="Use a saved customer address" className="flex h-10 w-full rounded-md border bg-background px-3 text-sm" value="" onChange={event => setAddressOverride(invoiceAddresses.options[Number(event.target.value)])}>
+                <option value="" disabled>Use a saved customer address</option>
+                {invoiceAddresses.options.map((address, index) => <option key={address} value={index}>{address.replaceAll("\n", ", ")}</option>)}
+              </select>}
+              <Button type="button" variant="ghost" size="sm" disabled={!invoiceAddress} onClick={() => setAddressOverride("")}>Remove address</Button>
+            </div>}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2"><Label htmlFor="invoice-stage">Construction stage</Label><select id="invoice-stage" className="flex h-10 w-full rounded-md border bg-background px-3 text-sm" value={constructionStage} onChange={e=>{setConstructionStage(e.target.value as ""|"Rough-in"|"Finish");setWorkOrderId("");}}><option value="">Standard invoice</option><option>Rough-in</option><option>Finish</option></select></div>
               <div className="space-y-2"><Label htmlFor="invoice-project">House / project / lot{constructionStage ? " *" : ""}</Label><Input id="invoice-project" required={!!constructionStage} maxLength={200} value={projectName} onChange={e=>setProjectName(e.target.value)} placeholder="123 Main St · Lot 12"/></div>
