@@ -1,3 +1,4 @@
+import { INVOICE_ADDRESS_MAX, INVOICE_ADDRESS_MAX_LINES, normalizeInvoiceAddress } from "@shared/invoice-address";
 import { addOnFields, addOnServices, parseAddOnFields, quoteAddOnSnapshot, type QuoteAddOnFields } from "../../../shared/quote-addons";
 import { formatHomeownerEquipment } from "../../../shared/homeowner-equipment";
 import { buildManualQuoteOption, manualOptionInput } from "./manual-quote-options";
@@ -100,9 +101,9 @@ export function quoteEditChanges(quote: Quote, form: QuoteEditForm) {
   // Only send changed fields: text edits never reprice old options or replace historical equipment.
   return Object.fromEntries(Object.entries(changes).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify((quote as any)[key])));
 }
-export type InvoiceEditForm = { customerName: string; projectName: string; constructionStage: string; dueDate: string; items: { description: string; amount: string }[] };
+export type InvoiceEditForm = { customerName: string; billingAddress: string; projectName: string; constructionStage: string; dueDate: string; items: { description: string; amount: string }[] };
 export function invoiceEditForm(invoice: Invoice): InvoiceEditForm {
-  return { customerName: invoice.customerName, projectName: invoice.projectName || "", constructionStage: invoice.constructionStage || "", dueDate: invoice.dueDate,
+  return { customerName: invoice.customerName, billingAddress: invoice.billingAddress ?? "", projectName: invoice.projectName || "", constructionStage: invoice.constructionStage || "", dueDate: invoice.dueDate,
     items: (invoice.items || []).map(item => ({ description: item.description, amount: String(item.amount) })) };
 }
 export function invoiceEditChanges(invoice: Invoice, form: InvoiceEditForm, scopeLocked: boolean) {
@@ -112,7 +113,10 @@ export function invoiceEditChanges(invoice: Invoice, form: InvoiceEditForm, scop
   if (!["", "Rough-in", "Finish"].includes(form.constructionStage)) throw new Error("Choose a valid construction stage.");
   if (form.projectName.trim().length > 200) throw new Error("Project name must be 200 characters or fewer.");
   if (form.constructionStage && !form.projectName.trim()) throw new Error("Enter the house address or project / lot name.");
-  const changes: Record<string, unknown> = { projectName: form.projectName.trim(), constructionStage: form.constructionStage || null, dueDate: form.dueDate };
+  const billingAddress = normalizeInvoiceAddress(form.billingAddress);
+  if (Array.from(billingAddress).length > INVOICE_ADDRESS_MAX || billingAddress.split("\n").length > INVOICE_ADDRESS_MAX_LINES)
+    throw new Error("Enter an address up to four lines and 300 characters.");
+  const changes: Record<string, unknown> = { billingAddress, projectName: form.projectName.trim(), constructionStage: form.constructionStage || null, dueDate: form.dueDate };
   if (!scopeLocked) {
     if (!form.items.length || form.items.length > 100) throw new Error("Add between one and 100 invoice items.");
     const items = form.items.map(item => ({ description: required(item.description, "Item description", 2000), amount: editMoney(item.amount, "Item amount") }));
