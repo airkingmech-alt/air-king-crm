@@ -183,6 +183,7 @@ export interface WorkOrder {
 }
 
 export interface Invoice {
+  editHistory?: { editedAt: string; reason?: string | null; before?: { amount?: number }; after?: { amount?: number } }[];
   /** Saved per invoice; an empty value deliberately omits the address. */
   billingAddress?: string;
   documentNumber?: string;

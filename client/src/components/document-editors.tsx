@@ -11,6 +11,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { Invoice, Quote, QuoteOption } from "@/data/mock-data";
 import { fmtCurrencyExact } from "@/data/mock-data";
 import { pricebook, addOnServices, getQuoteEquipment } from "@/data/pricebook";
+import { useAuth } from "@/context/auth-context";
 import { useData } from "@/context/data-context";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
@@ -18,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { invoiceEditChanges, invoiceEditForm, invoiceIsSettled, invoiceScopeLocked, quoteEditChanges, quoteEditForm, quoteIsAccepted, quoteJobTypes, recalculateQuoteOption, persistDocumentEdit, type QuoteOptionForm } from "@/lib/document-editing";
+import { invoiceEquipmentLine, persistInvoiceRevision, invoiceEditChanges, invoiceEditForm, invoiceIsSettled, invoiceScopeLocked, quoteEditChanges, quoteEditForm, quoteIsAccepted, quoteJobTypes, recalculateQuoteOption, persistDocumentEdit, type QuoteOptionForm } from "@/lib/document-editing";
 
 const selectClass = "flex h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm";
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "The change could not be saved. Try again.";
@@ -149,6 +150,7 @@ export function QuoteEditor({ quote }: { quote: Quote }) {
 
 export function InvoiceEditor({ invoice }: { invoice: Invoice }) {
   const { acceptSavedRecord, workOrders, customers } = useData();
+  const { profile } = useAuth();
   const savedAddresses = customerInvoiceAddresses(customers?.find(customer => customer.id === invoice.customerId)).options;
   const { toast } = useToast();
   const [original, setOriginal] = useState<Invoice | null>(null);
@@ -156,24 +158,35 @@ export function InvoiceEditor({ invoice }: { invoice: Invoice }) {
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState("");
-  const locked = invoiceScopeLocked(invoice, workOrders);
-  if (invoiceIsSettled(invoice) && !original) return <p className="max-w-xs text-xs text-muted-foreground">{invoice.status === "Void" ? "Void invoice" : "Payment recorded"}: the original billing history is retained. Contact the owner about a correction or adjustment.</p>;
+  const [reason, setReason] = useState("");
+  const [equipment, setEquipment] = useState({ name: "", model: "", serial: "" });
+  const [showEquipment, setShowEquipment] = useState(false);
+  const current = original ?? invoice;
+  const revise = profile?.role === "owner" && current.status !== "Void" &&
+    (invoiceIsSettled(current) || invoiceScopeLocked(current, workOrders) || current.status !== "Draft");
+  const locked = !revise && invoiceScopeLocked(current, workOrders);
+  if (current.status === "Void" || (!revise && invoiceIsSettled(current))) return <p className="max-w-xs text-xs text-muted-foreground">{invoice.status === "Void" ? "Void invoice" : "Payment recorded"}: the original billing history is retained. Contact the owner about a correction or adjustment.</p>;
   const total = form.items.reduce((sum, item) => sum + (Number.isFinite(Number(item.amount)) ? Math.round(Number(item.amount) * 100) : 0), 0) / 100;
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); if (!original || pending.current) return;
     pending.current = true; setSaving(true); setError("");
     try {
-      const saved = await saveEdit("invoice", original, invoiceEditChanges(original, form, locked));
+      if (showEquipment && Object.values(equipment).some(value => value.trim()))
+        throw new Error("Add the pending equipment details or cancel that line before saving.");
+      const changes = invoiceEditChanges(original, form, locked, revise);
+      const saved = revise
+        ? await persistInvoiceRevision(original, changes, reason, (name, args) => supabase.rpc(name, args))
+        : await saveEdit("invoice", original, changes);
       acceptSavedRecord("invoices", saved); setOriginal(null);
       toast({ title: "Invoice saved", description: "The updated invoice is ready to review." });
     } catch (error) { setError(errorMessage(error)); }
     finally { pending.current = false; setSaving(false); }
   };
   return <>
-    <Button size="sm" variant="outline" data-testid="button-edit-invoice" onClick={() => { setOriginal(structuredClone(invoice)); setForm(invoiceEditForm(invoice)); setError(""); }}><Pencil size={14} className="mr-1.5" />Edit Invoice</Button>
+    <Button size="sm" variant="outline" data-testid="button-edit-invoice" onClick={() => { setOriginal(structuredClone(invoice)); setForm(invoiceEditForm(invoice)); setReason(""); setEquipment({ name: "", model: "", serial: "" }); setShowEquipment(false); setError(""); }}><Pencil size={14} className="mr-1.5" />{revise ? "Revise Invoice" : "Edit Invoice"}</Button>
     <Dialog open={!!original} onOpenChange={open => { if (!open && !pending.current) setOriginal(null); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader><DialogTitle>Edit Invoice {documentNumber(invoice)}</DialogTitle><DialogDescription>Save changes without sending a message or recording a payment. Existing customer links show the saved invoice.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{revise ? "Revise" : "Edit"} Invoice {documentNumber(invoice)}</DialogTitle><DialogDescription>Save changes without sending a message or recording a payment. Existing customer links show the saved invoice.</DialogDescription></DialogHeader>
         <form onSubmit={save} className="space-y-4" data-testid="form-edit-invoice">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             {locked && <div className="rounded-md bg-amber-50 text-amber-950 p-3 text-sm">This invoice uses accepted quote pricing. Project details and the due date can be edited here. To change the approved scope or price, open the quote and create a draft revision.{invoice.quoteId && <Link href={`/proposals/${invoice.quoteId}`} className="ml-1 underline">Open Quote</Link>}</div>}
@@ -195,7 +208,50 @@ export function InvoiceEditor({ invoice }: { invoice: Invoice }) {
               <Field label={`Item ${index + 1} amount ($)`}><Input inputMode="decimal" value={item.amount} disabled={locked} required onChange={event => setForm({ ...form, items: form.items.map((line, i) => i === index ? { ...line, amount: event.target.value } : line) })} /></Field>
               {!locked && <Button type="button" variant="ghost" size="sm" aria-label={`Remove item ${index + 1}`} className="sm:mt-6" disabled={form.items.length < 2} onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== index) })}><Trash2 size={14} /></Button>}
             </div>)}{!locked && <Button type="button" variant="outline" onClick={() => setForm({ ...form, items: [...form.items, { description: "", amount: "" }] })}><Plus size={14} className="mr-1.5" />Add item</Button>}</section>
-            <p className="text-right font-semibold">Invoice total: {fmtCurrencyExact(total)}</p>
+            {!locked && <div className="space-y-2">
+              {showEquipment ? <div className="space-y-2 rounded-md border p-3">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Field label="Equipment name"><Input value={equipment.name} maxLength={100} onChange={event => setEquipment({ ...equipment, name: event.target.value })} placeholder="Furnace, AC, coil…" /></Field>
+                  <Field label="Model number"><Input value={equipment.model} maxLength={100} onChange={event => setEquipment({ ...equipment, model: event.target.value })} /></Field>
+                  <Field label="Serial number"><Input value={equipment.serial} maxLength={100} onChange={event => setEquipment({ ...equipment, serial: event.target.value })} /></Field>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={() => {
+                    try {
+                      if (form.items.length >= 100) throw new Error("Remove an item before adding another.");
+                      const line = invoiceEquipmentLine(equipment.name, equipment.model, equipment.serial);
+                      setForm({ ...form, items: [...form.items, line] }); setEquipment({ name: "", model: "", serial: "" }); setShowEquipment(false); setError("");
+                    } catch (error) { setError(errorMessage(error)); }
+                  }}>Add equipment line</Button>
+                  <Button type="button" variant="ghost" onClick={() => { setShowEquipment(false); setEquipment({ name: "", model: "", serial: "" }); setError(""); }}>Cancel equipment line</Button>
+                </div>
+              </div> : <Button type="button" variant="outline" onClick={() => setShowEquipment(true)}><Plus size={14} className="mr-1.5" />Add model and serial</Button>}
+            </div>}
+            <div className="text-right text-sm">
+              <p className="font-semibold">Invoice total: {fmtCurrencyExact(total)}</p>
+              {revise && <><p>Payments already recorded: {fmtCurrencyExact(current.paidAmount)}</p>
+                <p className="font-semibold">Balance after revision: {fmtCurrencyExact(Math.round((total - current.paidAmount) * 100) / 100)}</p></>}
+            </div>
+            {profile?.role === "owner" && !!current.editHistory?.some(entry => entry.reason) && (
+              <details className="rounded-md border p-3 text-sm">
+                <summary className="cursor-pointer font-medium">Previous revisions (internal)</summary>
+                <ul className="mt-2 space-y-2">
+                  {current.editHistory.filter(entry => entry.reason).slice().reverse().map((entry, index) => (
+                    <li key={index}>
+                      <p className="break-words">{entry.reason}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(entry.editedAt).toLocaleString()}
+                        {typeof entry.before?.amount === "number" && typeof entry.after?.amount === "number" &&
+                          ` · ${fmtCurrencyExact(entry.before.amount)} to ${fmtCurrencyExact(entry.after.amount)}`}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {revise && <Field label="Reason for revision (internal)"><Textarea required maxLength={500} value={reason}
+              placeholder="Example: Removed options not installed and added equipment tags."
+              onChange={event => setReason(event.target.value)} /></Field>}
           </fieldset>
           {error && <p role="alert" className="text-sm text-destructive" data-testid="document-edit-error">{error}</p>}
           <DialogFooter className="gap-2"><Button type="button" variant="outline" disabled={saving} onClick={() => setOriginal(null)}>Cancel</Button><Button type="submit" disabled={saving} data-testid="button-save-invoice">{saving ? "Saving…" : "Save Invoice"}</Button></DialogFooter>
