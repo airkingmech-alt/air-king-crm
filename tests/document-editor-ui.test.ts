@@ -11,7 +11,8 @@ test("real editor controls distinguish ordinary documents, accepted quotes and r
     await build({ stdin: { contents: `
       import React from "react";import {renderToStaticMarkup} from "react-dom/server";
       import {QuoteEditor,InvoiceEditor} from "./client/src/components/document-editors";
-      export function render(kind,status,paidAmount=0) {
+      export function render(kind,status,paidAmount=0,role="owner") {
+        globalThis.__testInvoiceRole=role;
         const quote={id:"Q-QA",status,customerId:"qa",customerName:"Synthetic",title:"Synthetic quote",jobType:"Changeout",laborCost:0,materialsCost:0,selectedAddOns:[],options:[{tier:"Good",label:"Test",customerPrice:100,equipment:"",efficiency:"",features:[],totalCost:80}]};
         const invoice={id:"INV-QA",status,paidAmount,customerId:"qa",customerName:"Synthetic",amount:100,dueDate:"2026-11-08",items:[{description:"Test",amount:100}]};
         return renderToStaticMarkup(kind==='quote'?<QuoteEditor quote={quote}/>:<InvoiceEditor invoice={invoice}/>);
@@ -22,18 +23,23 @@ test("real editor controls distinguish ordinary documents, accepted quotes and r
         b.onResolve({ filter: /^@\/context\/auth-context$/ }, () => ({ path: "auth", namespace: "qa" }));
         b.onResolve({ filter: /^@\/lib\/crm-api$/ }, () => ({ path: "api", namespace: "qa" }));
         b.onResolve({ filter: /^@\/lib\/supabase$/ }, () => ({ path: "supabase", namespace: "qa" }));
-        b.onLoad({ filter: /.*/, namespace: "qa" }, args => ({ contents: args.path === "data" ? 'export function useData(){return {workOrders:[],acceptSavedRecord(){throw Error("No writes in render test")}}}' : args.path === "api" ? 'export function crm(){throw Error("Network forbidden in render test")}' : args.path === "auth" ? 'export function useAuth(){return {profile:{role:"owner",id:"synthetic",company_id:"company"}}}' : 'export const supabase={rpc(){throw Error("Network forbidden in render test")}}' }));
+        b.onLoad({ filter: /.*/, namespace: "qa" }, args => ({ contents: args.path === "data" ? 'export function useData(){return {workOrders:[],acceptSavedRecord(){throw Error("No writes in render test")}}}' : args.path === "api" ? 'export function crm(){throw Error("Network forbidden in render test")}' : args.path === "auth" ? 'export function useAuth(){return {profile:{role:globalThis.__testInvoiceRole,id:"synthetic",company_id:"company"}}}' : 'export const supabase={rpc(){throw Error("Network forbidden in render test")}}' }));
       } }],
     });
     const { render } = await import(pathToFileURL(path.join(temp, "render.mjs")).href);
     for (const status of ["Draft", "Quote Sent", "Lost"]) assert.match(render("quote", status), /Edit Quote/);
     assert.doesNotMatch(render("quote", "Won"), /Edit Quote/);
-    for (const status of ["Draft", "Sent", "Overdue"]) assert.match(render("invoice", status), /Edit Invoice/);
+    assert.match(render("invoice", "Draft"), /Edit Invoice/);
+    for (const status of ["Sent", "Overdue", "Paid", "Partial"]) assert.match(render("invoice", status), /Revise Invoice/);
+    assert.doesNotMatch(render("invoice", "Void"), /(?:Revise|Edit) Invoice/);
+    assert.match(render("invoice", "Void"), /billing history is retained/);
+    assert.match(render("invoice", "Draft", 1), /Revise Invoice/);
     for (const status of ["Paid", "Partial", "Void"]) {
-      assert.doesNotMatch(render("invoice", status), /Edit Invoice/);
-      assert.match(render("invoice", status), /billing history is retained/);
+      const staff = render("invoice", status, 0, "technician");
+      assert.doesNotMatch(staff, /(?:Revise|Edit) Invoice/);
+      assert.match(staff, /billing history is retained/);
     }
-    assert.doesNotMatch(render("invoice", "Draft", 1), /Edit Invoice/);
+    assert.match(render("invoice", "Sent", 0, "technician"), /Edit Invoice/);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
