@@ -5,18 +5,20 @@ export function smsProvider(env: Env = process.env) {
   return env.SMS_PROVIDER || "twilio";
 }
 export function sentConfigured(env: Env = process.env) {
-  return Boolean(env.SENT_DM_API_KEY && env.SENT_DM_WEBHOOK_SECRET &&
+  return Boolean(env.SENT_DM_API_KEY && (env.SENT_DM_WEBHOOK_V2_SECRET || env.SENT_DM_WEBHOOK_SECRET) &&
     env.SENT_DM_ACCOUNT_ID && env.SENT_DM_COMPANY_ID);
 }
 // Local checks only: never claim that credentials, campaign or carrier delivery were verified.
 export function sentReadiness(env: Env = process.env, company?: string) {
-  const missing = ["SENT_DM_API_KEY", "SENT_DM_WEBHOOK_SECRET", "SENT_DM_ACCOUNT_ID",
+  const v2 = Boolean(env.SENT_DM_WEBHOOK_V2_SECRET?.trim());
+  const secretName = v2 ? "SENT_DM_WEBHOOK_V2_SECRET" : "SENT_DM_WEBHOOK_SECRET";
+  const missing = ["SENT_DM_API_KEY", secretName, "SENT_DM_ACCOUNT_ID",
     "SENT_DM_COMPANY_ID", "SENT_DM_TEMPLATE_ID"]
     .filter(key => !env[key]?.trim());
   const issues = missing.map(key => `Missing ${key}.`);
-  if (env.SENT_DM_WEBHOOK_SECRET && !env.SENT_DM_WEBHOOK_SECRET.startsWith("whsec_"))
-    issues.push("SENT_DM_WEBHOOK_SECRET must be the endpoint signing secret.");
-  if (env.NODE_ENV === "production" && !env.SENT_DM_WEBHOOK_ID?.trim())
+  if (env[secretName]?.trim() && !signingKey(env[secretName]))
+    issues.push(`${secretName} must be the endpoint signing secret.`);
+  if (!v2 && env.NODE_ENV === "production" && !env.SENT_DM_WEBHOOK_ID?.trim())
     issues.push("Missing SENT_DM_WEBHOOK_ID for production endpoint verification.");
   if (company && company !== env.SENT_DM_COMPANY_ID)
     issues.push("Sent SMS is not configured for this CRM company.");
@@ -30,24 +32,41 @@ export function sentReady(env: Env = process.env) {
   return sentReadiness(env).ready;
 }
 
-// https://docs.sent.dm/start/webhooks/signature-verification
-export function verifySentWebhook(raw: Buffer, headers: Record<string, unknown>, env: Env = process.env, now = Date.now()) {
-  const secret = env.SENT_DM_WEBHOOK_SECRET;
-  const id = headers["x-webhook-id"];
-  const ts = headers["x-webhook-timestamp"];
-  const signature = headers["x-webhook-signature"];
-  if (!secret?.startsWith("whsec_") || typeof id !== "string" ||
-    typeof ts !== "string" || !/^\d+$/.test(ts) || typeof signature !== "string" ||
-    Math.abs(now / 1000 - Number(ts)) > 300) return false;
-  if (env.SENT_DM_WEBHOOK_ID && id !== env.SENT_DM_WEBHOOK_ID) return false;
+function signingKey(secret: string | undefined) {
+  if (!secret || !/^whsec_[A-Za-z0-9+/]+={0,2}$/.test(secret)) return null;
   const key = Buffer.from(secret.slice(6), "base64");
-  if (!key.length) return false;
+  return key.length ? key : null;
+}
+
+// V2 uses a signed per-event ID, not the configured endpoint ID. A distinct
+// endpoint secret allows deploying support for both formats ahead of cutover.
+// https://docs.sent.dm/start/webhooks/signature-verification
+export function authenticateSentWebhook(raw: Buffer, headers: Record<string, unknown>, env: Env = process.env, now = Date.now()) {
+  const standard = ["webhook-id", "webhook-timestamp", "webhook-signature"].some(header => headers[header] !== undefined);
+  if (standard && ["x-webhook-id", "x-webhook-timestamp", "x-webhook-signature"].some(header => headers[header] !== undefined))
+    return null;
+  const prefix = standard ? "" : "x-";
+  const id = headers[prefix + "webhook-id"];
+  const ts = headers[prefix + "webhook-timestamp"];
+  const signature = headers[prefix + "webhook-signature"];
+  const key = signingKey(standard ? env.SENT_DM_WEBHOOK_V2_SECRET : env.SENT_DM_WEBHOOK_SECRET);
+  if (!key || typeof id !== "string" || !/^[^\s,.]{1,200}$/.test(id) ||
+    typeof ts !== "string" || !/^\d{1,12}$/.test(ts) || typeof signature !== "string" ||
+    Math.abs(now / 1000 - Number(ts)) > 300) return null;
+  if (!standard && ((env.NODE_ENV === "production" && !env.SENT_DM_WEBHOOK_ID) ||
+    (env.SENT_DM_WEBHOOK_ID && id !== env.SENT_DM_WEBHOOK_ID))) return null;
   const expected = createHmac("sha256", key).update(`${id}.${ts}.`).update(raw).digest();
-  return signature.split(/\s+/).some(part => {
-    if (!part.startsWith("v1,")) return false;
+  const valid = signature.split(/\s+/).some(part => {
+    if (!/^v1,[A-Za-z0-9+/]+={0,2}$/.test(part)) return false;
     const actual = Buffer.from(part.slice(3), "base64");
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   });
+  if (!valid) return null;
+  return { eventKey: standard ? `sentdm-v2-event:${id}` : sentEventKey(raw, headers["x-webhook-event-id"]) };
+}
+
+export function verifySentWebhook(raw: Buffer, headers: Record<string, unknown>, env: Env = process.env, now = Date.now()) {
+  return authenticateSentWebhook(raw, headers, env, now) !== null;
 }
 
 export function sentStatus(event: string): string | null {

@@ -9,7 +9,7 @@ import { registerCustomerImport } from "./customer-import";
 import { directCheckoutReady, invoiceFeeBps } from "./card-fee";
 import { registerCardCheckout, reconcileDirectPayments, settleDirectPayment } from "./card-checkout";
 import { surchargeReady, surchargeEnabled, surchargeCheckoutOptions, verifiedSurcharge, SURCHARGE_API_VERSION, type SurchargeSession } from "./surcharge";
-import { smsProvider, sentConfigured, sentReadiness, verifySentWebhook, sentStatus, sentEventKey, sentFailureReason, sentOptOut } from "./sentdm";
+import { smsProvider, sentConfigured, sentReadiness, authenticateSentWebhook, sentStatus, sentFailureReason, sentOptOut } from "./sentdm";
 import { updateVersioned } from "../../shared/versioned-save";
 import { saveCallback, saveSentCallback, processCallbacks } from "./callbacks";
 import type { Express, Request, Response } from "express";
@@ -1360,13 +1360,14 @@ export function registerCrm(app: Express) {
   );
   app.post("/api/webhooks/sentdm", wrap(async (req, res) => {
     if (!sentConfigured() || !Buffer.isBuffer(req.rawBody)) { res.sendStatus(503); return; }
-    if (!verifySentWebhook(req.rawBody, req.headers)) { res.sendStatus(403); return; }
+    const verified = authenticateSentWebhook(req.rawBody, req.headers);
+    if (!verified) { res.sendStatus(403); return; }
     const body = req.body;
     const payload = body?.payload;
     if (!payload || payload.account_id !== process.env.SENT_DM_ACCOUNT_ID) { res.sendStatus(403); return; }
     const createdAt = payload.updated_at || body.timestamp;
     if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) { res.sendStatus(400); return; }
-    const id = sentEventKey(req.rawBody, req.headers["x-webhook-event-id"]);
+    const id = verified.eventKey;
     const contact = body.event === "contact.opt_out";
     if (contact || body.event === "message.received") {
       if (!["sms", "mms"].includes(payload.channel)) { res.sendStatus(204); return; }

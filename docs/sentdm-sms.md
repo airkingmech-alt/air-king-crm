@@ -8,6 +8,12 @@ Air King's campaign is customer care only. Existing guards continue to pin `chan
 
 Store runtime secrets only in the hosting environment; never in Git or PRs:
 
+### December 2026 webhook migration
+
+Sent retired v1 deliveries. The CRM accepts either individually authenticated format during transition; the same webhook URL is used. Check the current endpoint's account/sender profile and subscriptions first. Save non-secret delivery history before removing the old endpoint. Create a **v2** webhook for the CRM URL and existing SMS and contact event scope. Store its unique signing secret as `SENT_DM_WEBHOOK_V2_SECRET` in Render. Do not use its endpoint ID as `webhook-id`; that signed header identifies the individual event and is used to deduplicate retries. Keep the legacy configuration untouched until the new endpoint is verified, then retire the legacy webhook after reviewing delivery history. Verify a real provider delivery, CRM reply ingestion and stop handling, without resending or enabling automations. Compare Sent Activities against CRM records over the affected window; a successful new delivery is not backfill.
+
+Existing environment settings:
+
 | Name | Purpose / launch state |
 |---|---|
 | `SMS_PROVIDER` | Select `sentdm` after approved rollout. |

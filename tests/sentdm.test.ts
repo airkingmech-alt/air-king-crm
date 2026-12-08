@@ -100,6 +100,13 @@ test("Sent readiness reports safe local blockers without claiming approval or le
   assert.equal(sentReady({...env, SENT_DM_WEBHOOK_SECRET: "wrong-secret"}), false);
 });
 
+test("production readiness supports v2-only config without confusing event and endpoint ids", () => {
+  const v2 = {...env, NODE_ENV:"production", SENT_DM_WEBHOOK_SECRET:"",
+    SENT_DM_WEBHOOK_ID:"", SENT_DM_WEBHOOK_V2_SECRET:"whsec_" + Buffer.from("v2-secret").toString("base64")};
+  assert.equal(sentReady(v2), true);
+  assert.equal(sentReady({...v2, SENT_DM_WEBHOOK_V2_SECRET:"whsec_!"}), false);
+});
+
 test("non-JSON rejection preserves rate limit classification while ambiguous responses remain unknown", async () => {
   for (const status of [400, 401, 403, 429, 409, 500, 502]) {
     await assert.rejects(sendSentSms(msg, env, (async () => new Response("private proxy details", {status})) as typeof fetch),
