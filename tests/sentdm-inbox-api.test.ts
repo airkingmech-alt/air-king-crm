@@ -52,23 +52,53 @@ before(async()=>{
   server=app.listen(0,"127.0.0.1");await new Promise<void>(resolve=>server.on("listening",resolve));
   base=`http://127.0.0.1:${(server.address() as any).port}`;
   Object.assign(process.env,{SENT_DM_API_KEY:"synthetic-only",SENT_DM_ACCOUNT_ID:"account",SENT_DM_COMPANY_ID:"co",
-    SENT_DM_WEBHOOK_SECRET:"whsec_"+Buffer.from("synthetic-secret").toString("base64"),SENT_DM_WEBHOOK_ID:"endpoint"});
+    SENT_DM_WEBHOOK_SECRET:"whsec_"+Buffer.from("synthetic-secret").toString("base64"),SENT_DM_WEBHOOK_ID:"endpoint",
+    SENT_DM_WEBHOOK_V2_SECRET:"whsec_"+Buffer.from("synthetic-v2-secret").toString("base64")});
 });
 after(async()=>{globalThis.fetch=nativeFetch;await new Promise<void>(resolve=>server.close(()=>resolve()));});
 beforeEach(()=>{profile={company_id:"co",role:"technician",permissions:{}};writes=[];queries=[];rows=[];failStorage=false;});
 async function inbox(method="GET",id?:string,token=true){
   return nativeFetch(base+"/api/crm/replies"+(id?`/${id}/read`:""),{method,headers:token?{authorization:"Bearer synthetic"}:{}});
 }
-async function webhook(body:any,options:{event?:string;timestamp?:number;valid?:boolean}={}){
+async function webhook(body:any,options:{event?:string;timestamp?:number;valid?:boolean;v2?:boolean;wrongSecret?:boolean;mixed?:boolean}={}){
   const raw=JSON.stringify(body);const t=String(options.timestamp||Math.floor(Date.now()/1000));
-  const signature=createHmac("sha256","synthetic-secret").update(`endpoint.${t}.${raw}`).digest("base64");
-  return nativeFetch(base+"/api/webhooks/sentdm",{method:"POST",body:raw,headers:{"content-type":"application/json",
-    "x-webhook-id":"endpoint","x-webhook-event-id":options.event||"event-one","x-webhook-timestamp":t,
-    "x-webhook-signature":options.valid===false?"invalid":`v1,${signature}`}});
+  const id=options.v2?options.event||"msg_event-one":"endpoint";
+  const signature=createHmac("sha256",options.v2&&!options.wrongSecret?"synthetic-v2-secret":"synthetic-secret")
+    .update(`${id}.${t}.${raw}`).digest("base64");
+  const value=options.valid===false?"invalid":`v1,YmFk v1,${signature}`;
+  const headers:Record<string,string>=options.v2
+    ? {"webhook-id":id,"webhook-timestamp":t,"webhook-signature":value}
+    : {"x-webhook-id":id,"x-webhook-event-id":options.event||"event-one","x-webhook-timestamp":t,"x-webhook-signature":value};
+  if(options.mixed) headers["x-webhook-id"]="endpoint";
+  return nativeFetch(base+"/api/webhooks/sentdm",{method:"POST",body:raw,headers:{"content-type":"application/json",...headers}});
 }
 const optOut=()=>({field:"contact",event:"contact.opt_out",timestamp:"2026-10-15T12:00:00Z",
   payload:{account_id:"account",contact_id:"synthetic-contact",from:"+18165551234",to:null,opt_out:true,
     source:"PROVIDER_SIGNAL",channel:"sms",text:null,message_id:null,template_id:null}});
+
+test("Sent v2 sends replies, delivery status and opt-outs through the existing durable intake",async()=>{
+  const reply={event:"message.received",timestamp:"2026-10-15T12:00:00Z",payload:{
+    account_id:"account", message_id:"inbound", inbound_number:"+18165551234", channel:"sms", text:"Service reply"}};
+  const sent={event:"message.delivered",timestamp:reply.timestamp,payload:{account_id:"account",message_id:"outbound"}};
+  assert.equal((await webhook(reply,{v2:true,event:"evt_reply"})).status,204);
+  assert.equal((await webhook(sent,{v2:true,event:"evt_delivered"})).status,204);
+  assert.equal((await webhook(optOut(),{v2:true,event:"evt_stop"})).status,204);
+  assert.equal(writes[0].p_payload.text,"Service reply");
+  assert.equal(writes[1].p_payload.status,"delivered");
+  assert.equal(writes[2].p_payload.opt_out,true);
+  assert.equal((await webhook(optOut(),{v2:true,event:"evt_stop",timestamp:Math.floor(Date.now()/1000)-1})).status,204);
+  assert.equal(writes[2].p_id,writes[3].p_id);
+});
+
+test("Sent v2 ignores unauthenticated, stale, mixed-format and foreign-account requests",async()=>{
+  assert.equal((await webhook(optOut(),{v2:true,wrongSecret:true})).status,403);
+  assert.equal((await webhook(optOut(),{v2:true,mixed:true})).status,403);
+  assert.equal((await webhook(optOut(),{v2:true,valid:false})).status,403);
+  assert.equal((await webhook(optOut(),{v2:true,timestamp:Math.floor(Date.now()/1000)-301})).status,403);
+  const other=optOut(); other.payload.account_id="different";
+  assert.equal((await webhook(other,{v2:true})).status,403);
+  assert.equal(writes.length,0);
+});
 
 test("verified contact.opt_out without message_id is stored before ACK without customer scans or sends",async()=>{
   const r=await webhook(optOut());assert.equal(r.status,204);
