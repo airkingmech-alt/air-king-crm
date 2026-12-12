@@ -13,7 +13,7 @@ export function EquipmentScanner({customer}:{customer:Customer}) {
   const [systemId,setSystemId]=useState(""); const [confirmed,setConfirmed]=useState(false);
   async function analyze(file?:File) {
     if(!file)return;
-    setBusy(true);setNotice("");setDraft(null);setConfirmed(false);setImage("");
+    setBusy(true);setNotice("");setSystemId("");setDraft(null);setConfirmed(false);setImage("");
     try {
       if(!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type) || file.size>5_000_000) throw new Error("Choose a JPG, PNG, WebP, or GIF under 5 MB.");
       const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error("Could not read the photo."));reader.readAsDataURL(file);});
@@ -32,9 +32,9 @@ export function EquipmentScanner({customer}:{customer:Customer}) {
     }catch(e:any){setNotice(e.message);}finally{setBusy(false);}
   }
   return <><Button variant="outline" onClick={()=>setOpen(true)}>Scan Equipment Nameplate</Button>
-    <Dialog open={open} onOpenChange={v=>!busy&&setOpen(v)}><DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>Equipment nameplate</DialogTitle><DialogDescription>Photograph the label straight on in good light. AI readings are suggestions; review every field before saving. Photos are processed by our AI provider.</DialogDescription></DialogHeader>
-      <div className="grid sm:grid-cols-2 gap-3"><label className="text-sm">Take a photo<Input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy} onChange={e=>analyze(e.target.files?.[0])}/></label><label className="text-sm">Upload a photo<Input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy} onChange={e=>analyze(e.target.files?.[0])}/></label></div>
-      {busy&&<p role="status">{draft?"Saving confirmed equipment…":"Reading nameplate…"}</p>}{notice&&<p role="status" className="rounded border p-3 text-sm">{notice}</p>}
+    <Dialog open={open} onOpenChange={v=>!busy&&setOpen(v)}><DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>Equipment nameplate</DialogTitle><DialogDescription>Capture just the label in good light. Selecting a photo sends it to OpenAI GPT-4.1 mini and saves a successful scan as a customer photo. Check each field before saving equipment.</DialogDescription></DialogHeader>
+      <div className="grid sm:grid-cols-2 gap-3"><label className="text-sm">Take a photo<Input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value="";void analyze(file)}}/></label><label className="text-sm">Upload a photo<Input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value="";void analyze(file)}}/></label></div>
+      {busy&&<p role="status">{draft?"Saving confirmed equipment…":"Reading nameplate with GPT-4.1 mini…"}</p>}{notice&&<p role="status" className="rounded border p-3 text-sm">{notice}</p>}
       {image&&<img src={image} alt="Equipment nameplate to review" className="max-h-60 mx-auto object-contain"/>}
       {draft&&<><div className="grid sm:grid-cols-2 gap-3">
         <label className="text-sm">Property<select className="block w-full rounded border p-2 bg-background" value={propertyId} onChange={e=>{setPropertyId(e.target.value);setSystemId("");setConfirmed(false);}}><option value="">Choose property</option>{customer.properties.map(p=><option key={p.id} value={p.id}>{p.address}</option>)}</select></label>
