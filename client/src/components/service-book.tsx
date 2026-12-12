@@ -1,3 +1,4 @@
+import { RefrigerantBox } from "./refrigerant-box";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/context/auth-context";
@@ -200,6 +201,7 @@ export function ServiceBook({ add }: Props) {
         />
       ) : (
         <>
+          <RefrigerantBox rows={catalog.data??[]} company={company} canSave={canAccess(profile,"pricebook")} add={add}/>
           <div className="flex items-center justify-between gap-2">
             <strong>{group || "What service was completed?"}</strong>
             {group && (

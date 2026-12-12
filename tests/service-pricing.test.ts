@@ -65,3 +65,48 @@ test("AI can only suggest catalog indices and cannot set prices", async () => {
     repairIndices(data, async () => new Response(null, { status: 429 })),
   );
 });
+
+import {
+  refrigerantCode,
+  refrigerantTotal,
+  refrigerants,
+} from "../shared/service-pricing";
+test("refrigerant codes normalize without duplicating defaults", () => {
+  for (const code of refrigerants)
+    assert.equal(refrigerantCode(code.slice(2).toLowerCase()), code);
+  assert.equal(refrigerantCode(" r 407a "), "R-407A");
+  assert.equal(refrigerantCode("  "), "");
+});
+test("fractional refrigerant and edited rate appear on the final line", () => {
+  for (const [lb, price] of [
+    ["2.5", "85"],
+    ["0.125", "99.99"],
+    [".5", "120.00"],
+  ]) {
+    const line = {
+      description: "R-410A refrigerant",
+      quantity: lb,
+      unitPrice: price,
+      perPound: true,
+    };
+    const invoice = prepareInvoiceLines(billLines([line], 15));
+    assert.equal(invoice.amount, refrigerantTotal(lb, price));
+    assert.equal(
+      invoice.items[0].description,
+      "R-410A refrigerant · " +
+        lb +
+        " lb @ $" +
+        Number(price).toFixed(2) +
+        "/lb",
+    );
+  }
+  assert.equal(refrigerantTotal("2.5", "85"), 212.5);
+  for (const [lb, price] of [
+    ["", "100"],
+    ["1", ""],
+    ["-1", "20"],
+    [".0001", "3"],
+    ["1", "50.999"],
+  ])
+    assert.equal(refrigerantTotal(lb, price), null);
+});

@@ -3,6 +3,7 @@ export type ServiceLine = {
   quantity: string;
   unitPrice: string;
   repair?: boolean;
+  perPound?: boolean;
 };
 export const groups = [
   "Furnace repair",
@@ -152,7 +153,20 @@ export function matches(note: string, book: Repair[]) {
   });
 }
 export function billLines(lines: ServiceLine[], percent: number) {
-  return lines.map(({ description, quantity, unitPrice, repair }) => {
+  return lines.map(({ description, quantity, unitPrice, repair, perPound }) => {
+    if (perPound && description.trim() && unitPrice.trim()) {
+      return {
+        description:
+          description.trim() +
+          " · " +
+          quantity +
+          " lb @ $" +
+          Number(unitPrice).toFixed(2) +
+          "/lb",
+        quantity,
+        unitPrice,
+      };
+    }
     if (!repair || !percent || !unitPrice.trim())
       return { description, quantity, unitPrice };
     const price = Math.round(Number(unitPrice) * 100);
@@ -172,4 +186,35 @@ export function estimate(
   margin: number,
 ) {
   return Math.round((part / (1 - margin / 100) + hours * rate) * 100) / 100;
+}
+
+export const refrigerants = [
+  "R-410A",
+  "R-22",
+  "R-32",
+  "R-454B",
+  "R-134A",
+  "R-404A",
+  "R-407C",
+  "R-448A",
+  "R-449A",
+  "R-507A",
+  "R-290",
+  "R-600A",
+];
+export function refrigerantCode(value: string) {
+  const name = value.trim().toUpperCase().replace(/\s+/g, " ");
+  if (!/^[A-Z0-9][A-Z0-9 -]{0,24}$/.test(name)) return "";
+  return name.replace(/^(?:R[ -]?)?(\d{2,4}[A-Z]?)$/, "R-$1");
+}
+export function refrigerantTotal(pounds: string, price: string) {
+  if (
+    !/^(?:\d+|\d*\.\d{1,3})$/.test(pounds) ||
+    !/^(?:\d+|\d*\.\d{1,2})$/.test(price)
+  )
+    return null;
+  const cents = Math.round(Number(pounds) * Number(price) * 100);
+  return cents > 0 && Number.isSafeInteger(cents) && Number(price) < 10000000
+    ? cents / 100
+    : null;
 }
