@@ -10,8 +10,6 @@ import { useQuery } from "@tanstack/react-query";
 import { crm } from "@/lib/crm-api";
 import { Link, useLocation } from "wouter";
 import {
-  ChevronLeft,
-  ChevronRight,
   Clock,
   MapPin,
   User,
@@ -86,34 +84,11 @@ function getSelectedAddOnIds(workOrder: unknown): string[] {
     : [];
 }
 
-function getWeekStart(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  d.setDate(d.getDate() - day);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
 function formatDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-}
-
-function buildWeekDays(weekStart: Date) {
-  const days = [];
-  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(weekStart);
-    d.setDate(d.getDate() + i);
-    days.push({
-      day: dayNames[i],
-      date: d.getDate(),
-      full: formatDate(d),
-    });
-  }
-  return days;
 }
 
 export default function Schedule() {
@@ -135,7 +110,6 @@ export default function Schedule() {
   const [view, setView] = useState<"week" | "list">("week");
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
   const [creatingJob, setCreatingJob] = useState(false);
-  const [weekStart, setWeekStart] = useState(getWeekStart(new Date()));
   const [showAssignDialog, setShowAssignDialog] = useState(false);
   const [assignTarget, setAssignTarget] = useState<string | null>(null);
   const [assignVersion,setAssignVersion]=useState("");
@@ -156,23 +130,6 @@ export default function Schedule() {
     description: "",
     durationMinutes: 60,
   });
-
-  const weekDays = buildWeekDays(weekStart);
-  const todayStr = formatDate(new Date());
-  const weekStartStr = weekDays[0].full;
-  const weekEnd = weekDays[6];
-  const weekEndStr = weekEnd.full;
-
-  const handlePrevWeek = () => {
-    const d = new Date(weekStart);
-    d.setDate(d.getDate() - 7);
-    setWeekStart(d);
-  };
-  const handleNextWeek = () => {
-    const d = new Date(weekStart);
-    d.setDate(d.getDate() + 7);
-    setWeekStart(d);
-  };
 
   const handleSubmit = guardSave("pages/schedule.tsx:handleSubmit", async (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,10 +219,11 @@ export default function Schedule() {
   const openAssignDialog = (woId: string) => {
     const wo = workOrders.find((w) => w.id === woId);
     setAssignTarget(woId);
-    setAssignVersion(scheduling?.jobs.find((job:any)=>job.id===woId)?.version || "");
+    const savedJob = scheduling?.jobs.find((job:any)=>job.id===woId);
+    setAssignVersion(savedJob?.version || "");
     const legacyMatches = teamMembers.filter(person => person.name === wo?.technician);
     setAssignForm({
-      technician: wo?.technicianId || (legacyMatches.length === 1 ? legacyMatches[0].id : ""),
+      technician: savedJob?.data?.technicianId || (wo && "technicianId" in wo && typeof wo.technicianId === "string" ? wo.technicianId : "") || (legacyMatches.length === 1 ? legacyMatches[0].id : ""),
       date: wo?.scheduledDate || formatDate(new Date(Date.now() + 86400000)),
       time: wo?.scheduledTime || (wo && !["Unscheduled", "Needs Follow-up"].includes(wo.status) ? "" : "09:00"),
       priority: wo?.priority || "Normal",
@@ -351,37 +309,9 @@ export default function Schedule() {
     (wo) => wo.status === "Unscheduled" || wo.status === "Needs Follow-up",
   );
 
-  // Format week range for display
-  const monthNames = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ];
-  const startMonth = monthNames[new Date(weekStart).getMonth()];
-  const endMonth = monthNames[new Date(weekEnd.full).getMonth()];
-  const startDate = new Date(weekStart).getDate();
-  const endDate = new Date(weekEnd.full).getDate();
-  const startYear = new Date(weekStart).getFullYear();
-  const endYear = new Date(weekEnd.full).getFullYear();
-  const weekLabel =
-    startMonth === endMonth && startYear === endYear
-      ? `${startMonth} ${startDate} — ${endDate}, ${startYear}`
-      : startYear === endYear
-        ? `${startMonth} ${startDate} — ${endMonth} ${endDate}, ${startYear}`
-        : `${startMonth} ${startDate}, ${startYear} — ${endMonth} ${endDate}, ${endYear}`;
-
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      {view==="list"&&<div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight">
             Schedule & Dispatch
@@ -392,9 +322,9 @@ export default function Schedule() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setView(view === "week" ? "list" : "week")}
+            onClick={() => setView("week")}
           >
-            {view === "week" ? "List View" : "Calendar View"}
+            Calendar View
           </Button>
           <Button
             size="sm"
@@ -405,27 +335,12 @@ export default function Schedule() {
             <Plus size={16} className="mr-1.5" /> Schedule Job
           </Button>
         </div>
-      </div>
-
-      {/* Week navigation */}
-      <div className="hidden">
-        <Button variant="ghost" size="sm" onClick={handlePrevWeek}>
-          <ChevronLeft size={16} /> Prev
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setWeekStart(getWeekStart(new Date()))}
-        >
-          Today
-        </Button>
-        <Button variant="ghost" size="sm" onClick={handleNextWeek}>
-          Next <ChevronRight size={16} />
-        </Button>
-      </div>
-
+      </div>}
       {view === "week" ? (
-        <DispatchCalendar />
+        <DispatchCalendar onList={()=>setView("list")} onCreate={date=>{
+          setForm(prev=>({...prev,date}));
+          setShowScheduleDialog(true);
+        }}/>
       ) : (
         /* List View */
         <div className="space-y-3">
@@ -437,13 +352,13 @@ export default function Schedule() {
                     {wo.scheduledDate ? (
                       <>
                         <span className="text-[10px] text-muted-foreground">
-                          {new Date(wo.scheduledDate).toLocaleDateString(
+                          {new Date(wo.scheduledDate + "T00:00:00").toLocaleDateString(
                             "en-US",
                             { weekday: "short" },
                           )}
                         </span>
                         <span className="text-lg font-bold">
-                          {new Date(wo.scheduledDate).getDate()}
+                          {new Date(wo.scheduledDate + "T00:00:00").getDate()}
                         </span>
                         <span className="text-[10px] text-muted-foreground">
                           {wo.scheduledTime}
@@ -545,6 +460,8 @@ export default function Schedule() {
         </div>
       )}
 
+      <details className="space-y-3">
+        <summary className="cursor-pointer py-2 text-sm font-medium text-muted-foreground">Team roster and unscheduled job details · Quotes and invoices</summary>
       {/* Unassigned Queue */}
       <Card>
         <CardContent className="p-4">
@@ -654,6 +571,8 @@ export default function Schedule() {
           </Card>
         ))}
       </div>
+
+      </details>
 
       {/* Schedule Job Dialog */}
       <Dialog open={showScheduleDialog} onOpenChange={open => !creatingJob && setShowScheduleDialog(open)}>
@@ -883,3 +802,4 @@ export default function Schedule() {
     </div>
   );
 }
+

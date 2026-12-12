@@ -1,6 +1,638 @@
-.dispatch-calendar .fc { --fc-border-color: hsl(var(--border)); --fc-page-bg-color: hsl(var(--background)); --fc-neutral-bg-color: hsl(var(--muted)); font-size: 13px; }
-.dispatch-calendar .fc-event { cursor: pointer; }
-.dispatch-calendar .fc-toolbar-title { font-size: 1.2rem; }
-.dispatch-calendar .fc-button-primary { background: hsl(var(--primary)); border-color: hsl(var(--primary)); }
-.dispatch-calendar .fc-daygrid-event { white-space: normal; }
-@media(max-width:640px) { .dispatch-calendar .fc-header-toolbar { flex-wrap: wrap; gap: 10px; } .dispatch-calendar .fc-toolbar-title { font-size: 1rem; } }
+.dispatch-calendar {
+  container-type: inline-size;
+}
+.ak {
+  --line: #dce5ef;
+  --paper: white;
+  --back: #f6f9fc;
+  --ink: #152e4d;
+  --dim: #596f86;
+  --blue: #155ec7;
+  --wash: #edf4ff;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  min-width: 0;
+}
+.dark .ak {
+  --line: #31465d;
+  --paper: #132238;
+  --back: #192e47;
+  --ink: #edf6ff;
+  --dim: #afc5dc;
+  --blue: #8bbaff;
+  --wash: #213958;
+  color-scheme: dark;
+}
+.ak * {
+  box-sizing: border-box;
+}
+.ak h1,
+.ak h2,
+.ak p {
+  margin: 0;
+}
+.ak button,
+.ak select {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ak button:focus-visible,
+.ak select:focus-visible,
+.ak-jump:focus-within {
+  outline: 3px solid var(--blue);
+  outline-offset: -3px;
+}
+.ak button:disabled {
+  cursor: default;
+}
+.ak-top,
+.ak-tools,
+.ak-legend,
+.ak-queue,
+.ak-line,
+.ak-btn,
+.ak-switch,
+.ak-arrows,
+.ak-date,
+.ak-person,
+.ak-top h1,
+.ak-legend span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ak-top,
+.ak-tools,
+.ak-queue,
+.ak-legend {
+  flex-wrap: wrap;
+}
+.ak-top {
+  margin: 0 0 17px;
+}
+.ak-top h1 {
+  font-size: 27px;
+  letter-spacing: -1px;
+  font-weight: 750;
+  margin-right: auto;
+}
+.ak-top h1 span {
+  background: #153454;
+  color: white;
+  border-radius: 11px;
+  width: 42px;
+  line-height: 42px;
+  text-align: center;
+  font-size: 18px;
+}
+.ak .ak-btn,
+.ak select,
+.ak-switch,
+.ak-arrows {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 600;
+  min-height: 39px;
+}
+.ak .ak-btn,
+.ak select {
+  padding: 8px 13px;
+  justify-content: center;
+  gap: 6px;
+}
+.ak select {
+  max-width: 190px;
+  text-overflow: ellipsis;
+}
+.ak .ak-primary {
+  color: white;
+  background: #1660d8;
+  border-color: #1660d8;
+}
+.ak .ak-primary:hover {
+  background: #134eb0;
+}
+.ak-switch,
+.ak-arrows {
+  gap: 1px;
+  padding: 3px;
+}
+.ak-switch button,
+.ak-arrows button {
+  padding: 6px 14px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+.ak-arrows button {
+  padding: 6px;
+}
+.ak [aria-pressed="true"],
+.ak-switch button:hover,
+.ak-arrows button:hover,
+.ak .ak-btn:not(.ak-primary):hover,
+.ak-queue button:hover,
+.ak-grid button:hover,
+.ak-date:hover {
+  background: var(--wash);
+  color: var(--blue);
+}
+.ak-panel {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--paper);
+  overflow: hidden;
+  box-shadow: 0 3px 12px #12345505;
+}
+.ak-tools {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.ak-tools h2 {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+.ak-jump {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.ak-jump input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ak-jump input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.ak-legend {
+  margin-left: auto;
+  font-size: 12px;
+  gap: 12px;
+  color: var(--dim);
+}
+.ak-legend span {
+  gap: 5px;
+}
+.ak [data-tone] {
+  --accent: #526477;
+  --tint: #edf0f4;
+}
+.ak [data-tone="green"] {
+  --accent: #107354;
+  --tint: #e3f5ed;
+}
+.ak [data-tone="amber"] {
+  --accent: #975400;
+  --tint: #fff0d5;
+}
+.ak [data-tone="blue"] {
+  --accent: #1558b8;
+  --tint: #e7f0ff;
+}
+.ak [data-tone="purple"] {
+  --accent: #7140ad;
+  --tint: #f0eaff;
+}
+.ak [data-tone="red"] {
+  --accent: #b73151;
+  --tint: #ffe5e9;
+}
+.ak-legend i,
+.ak-bars i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border-radius: 10px;
+}
+.dark .ak-legend i,
+.dark .ak-bars i {
+  filter: brightness(1.6);
+}
+.ak .ak-job {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: 9px 11px;
+  text-align: left;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--tint, #eef2f7);
+  color: #132c49;
+  border-left: 4px solid var(--accent, #566a80);
+  font-size: 13px;
+  user-select: none;
+  overflow-wrap: anywhere;
+}
+.ak-job:hover {
+  box-shadow: inset 0 0 0 1px var(--accent, #728399);
+  filter: saturate(1.2);
+}
+.ak-job strong,
+.ak-job span {
+  display: block;
+}
+.ak-job strong {
+  font-size: 15px;
+  line-height: 1.3;
+  margin: 3px 0;
+  letter-spacing: -0.25px;
+}
+.ak-time,
+.ak-owner {
+  color: var(--accent, #42536c);
+  font-weight: 650;
+  font-size: 12px;
+}
+.ak-owner {
+  margin-top: 5px;
+}
+.ak-job .ak-grip {
+  display: none;
+}
+.ak-job .ak-resize {
+  position: absolute;
+  touch-action: none;
+  right: 0;
+  top: 0;
+  width: 10px;
+  height: 100%;
+  cursor: ew-resize;
+}
+.ak-job.week .ak-resize {
+  bottom: 0;
+  left: 0;
+  top: auto;
+  width: 100%;
+  height: 9px;
+  cursor: ns-resize;
+}
+.ak-resize:hover {
+  background: #12345620;
+}
+.ak-drag {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  max-width: 228px;
+  background: #173653;
+  color: white;
+  padding: 9px 13px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.ak-timeline {
+  overflow: auto;
+}
+.ak-line {
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+  align-items: stretch;
+}
+.ak-line:first-child,
+.ak-line:first-child .ak-person {
+  background: var(--back);
+  color: var(--dim);
+  font-size: 13px;
+}
+.ak-person {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper);
+  width: 150px;
+  flex-shrink: 0;
+  padding: 12px 10px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.ak-person b {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--wash);
+  color: var(--blue);
+  font-size: 12px;
+}
+.ak small {
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 450;
+  display: block;
+}
+.ak-ticks,
+.ak-lane {
+  flex: 1;
+  display: flex;
+}
+.ak-ticks span {
+  flex: 1;
+  padding: 12px 0 12px 9px;
+}
+.ak-lane {
+  position: relative;
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+}
+.ak .ak-job.timeline {
+  position: absolute;
+  height: 92px;
+  padding: 6px 9px;
+}
+.ak-job.timeline span,
+.ak-job.timeline strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ak .ak-job.timeline.short {
+  padding: 3px;
+  writing-mode: vertical-rl;
+  font-size: 11px;
+}
+.ak-job.short span {
+  display: none;
+}
+.ak-job.short strong {
+  font-size: 11px;
+  margin: 0;
+}
+.ak-week,
+.ak-grid {
+  display: grid;
+}
+.ak-week section {
+  min-width: 0;
+  min-height: 328px;
+  padding: 9px;
+  border-right: 1px solid var(--line);
+}
+.ak-week section:last-child {
+  border: 0;
+}
+.ak-week .is-today,
+.ak-grid .is-today {
+  background: var(--wash);
+}
+.ak .ak-date {
+  width: 100%;
+  padding: 4px 1px;
+  font-weight: 600;
+  gap: 6px;
+}
+.ak-date small {
+  margin-left: auto;
+}
+.ak-date b,
+.ak-grid b {
+  display: inline-grid;
+  place-items: center;
+  height: 29px;
+  width: 29px;
+  border-radius: 50%;
+}
+.ak .is-today b {
+  color: white;
+  background: #1660d8;
+}
+.ak .ak-more {
+  color: var(--blue);
+  font-weight: 650;
+  margin: 10px 0;
+  padding: 4px;
+}
+.ak .ak-job.week {
+  margin-top: 9px;
+}
+.ak-empty {
+  display: block;
+  text-align: center;
+  color: var(--dim);
+  padding: 24px 5px;
+  font-size: 13px;
+}
+.ak-month {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(245px, 26%);
+}
+.ak-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 36px;
+  grid-auto-rows: minmax(84px, 1fr);
+}
+.ak-grid > * {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.ak-grid strong {
+  text-align: center;
+  color: var(--dim);
+  background: var(--back);
+  font-size: 12px;
+  padding: 9px 0;
+}
+.ak-grid button {
+  text-align: left;
+  padding: 5px 9px;
+  display: flex;
+  flex-direction: column;
+}
+.ak-grid .outside {
+  color: var(--dim);
+  background: var(--back);
+}
+.ak-grid [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--blue);
+  border-radius: 7px;
+}
+.ak-bars {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 5px;
+  margin: 6px 0;
+}
+.ak-bars i {
+  height: 5px;
+  min-width: 3px;
+}
+.ak-month aside {
+  padding: 0 13px 14px;
+  max-height: 540px;
+  overflow: auto;
+}
+.ak-agenda {
+  display: grid;
+  gap: 8px;
+}
+.ak-queue {
+  padding: 15px 17px;
+  border-top: 1px solid var(--line);
+  max-height: 240px;
+  overflow: auto;
+}
+.ak-queue button {
+  border: 1px dashed #95abc4;
+  border-radius: 8px;
+  background: var(--back);
+  padding: 8px 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  font-size: 13px;
+}
+.ak .ak-help {
+  color: var(--dim);
+  font-size: 12px;
+  margin-top: 10px;
+}
+.ak .ak-notice {
+  background: var(--wash);
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+}
+.ak-phone {
+  display: none;
+}
+@media (pointer: coarse) {
+  .ak-job .ak-grip {
+    display: block;
+    position: absolute;
+    top: 2px;
+    right: 0;
+    padding: 8px 5px;
+    touch-action: none;
+    cursor: grab;
+  }
+  .ak .ak-job {
+    padding-right: 24px;
+  }
+  .ak-job .ak-resize {
+    display: none;
+  }
+}
+@container (max-width:980px) {
+  .ak-legend {
+    width: 100%;
+    margin-left: 0;
+  }
+  .ak-week section {
+    padding: 5px;
+  }
+  .ak .ak-job.week {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .ak-job.week strong {
+    font-size: 14px;
+  }
+  .ak-month {
+    grid-template-columns: minmax(0, 1fr) 215px;
+  }
+}
+@container (max-width:750px) {
+  .ak-top {
+    gap: 7px;
+  }
+  .ak-top h1 {
+    font-size: 22px;
+  }
+  .ak-top h1 span {
+    width: 33px;
+    line-height: 33px;
+    font-size: 15px;
+  }
+  .ak-switch {
+    order: 5;
+    flex: 1;
+  }
+  .ak-switch button {
+    flex: 1;
+    padding: 7px 9px;
+  }
+  .ak select {
+    order: 6;
+    max-width: 44%;
+    padding: 8px;
+    font-size: 13px;
+  }
+  .ak-tools {
+    padding: 10px;
+    gap: 6px;
+  }
+  .ak-tools h2 {
+    order: -1;
+    width: 100%;
+    font-size: 17px;
+  }
+  .ak-legend {
+    gap: 5px 12px;
+    font-size: 11px;
+    margin-top: 5px;
+  }
+  .ak-timeline,
+  .ak .ak-hours,
+  .ak-help span {
+    display: none;
+  }
+  .ak-phone {
+    display: block;
+    padding: 10px;
+  }
+  .ak-week {
+    display: block;
+  }
+  .ak-week section {
+    min-height: 0;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 12px;
+  }
+  .ak-week .ak-empty {
+    padding: 0 5px 6px;
+    text-align: left;
+  }
+  .ak .ak-job.week {
+    padding: 10px 22px 10px 11px;
+  }
+  .ak-job.week strong {
+    font-size: 15px;
+  }
+  .ak-month {
+    display: block;
+  }
+  .ak-grid button {
+    padding: 4px 3px;
+    align-items: center;
+  }
+  .ak-grid small span {
+    display: none;
+  }
+  .ak-grid {
+    grid-auto-rows: 73px;
+  }
+  .ak-month aside {
+    max-height: none;
+  }
+  .ak-queue {
+    padding: 12px;
+  }
+  .ak-queue button {
+    width: 100%;
+  }
+}
