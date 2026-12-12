@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { actions, availableSteps, etaChoices, recordStep } from "../../shared/visit-progress";
+import { approvedText, prepareVisitText, queueVisitText } from "./visit-text";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { caller, db, result, entity, hash } from "./core";
@@ -79,6 +82,42 @@ export function registerScheduling(app: Express) {
     await resolveTechnician(user.company, data);
     const saved = await writeScheduledJob(user, data, true);
     res.status(201).json({ job: saved });
+  }));
+  app.post("/api/scheduling/:id/progress",wrap(async(req,res)=>{
+    const user=await access(req);
+    const input=z.object({
+      action:z.enum(actions),version:z.string().min(1),preview:z.boolean().default(false),
+      eta:z.number().int().refine(n=>etaChoices.includes(n)).default(0),
+      text:z.object({recipient:z.string().min(1).max(20),body:z.string().min(1).max(1600)}).optional()
+    }).strict().parse(req.body);
+    const row=await entity("work_orders",String(req.params.id),user.company);
+    if(row.data.membershipId&&user.role!=="owner"&&user.permissions?.memberships===false)
+      throw Object.assign(new Error("Crown Care access is disabled."),{status:403});
+    const current=hash(JSON.stringify(row.data));
+    if(current!==input.version)throw Object.assign(new Error("This job changed. Close and reopen it before updating."),{status:409});
+    if(!availableSteps(row.data).includes(input.action))throw new Error("This step is unavailable for the current job status.");
+    if((input.preview||input.text)&&user.role!=="owner"&&["communications","customers","invoices","quotes"].some(k=>user.permissions?.[k]===false))
+      throw Object.assign(new Error("Customer texting access is required."),{status:403});
+    const eta=input.action==="travel"?input.eta:0;
+    const sms=input.preview||input.text?await prepareVisitText(user.company,row.data,input.action,eta):null;
+    if(input.preview&&sms)return res.json({recipient:sms.recipient,body:sms.body});
+    if(sms&&(input.text?.recipient!==sms.recipient||input.text?.body!==sms.body))
+      throw new Error("Text or recipient changed. Reopen the preview and confirm again.");
+    const step={id:randomUUID(),at:new Date().toISOString(),actorId:user.id,eta,sms:!!sms,
+      date:row.data.scheduledDate,time:row.data.scheduledTime,technician:row.data.technician||"",
+      ...(sms?approvedText(sms):{})};
+    const data=recordStep(row.data,input.action,step);
+    const saved=await writeScheduledJob(user,data,false,row.updated_at,false);
+    let notification="none";
+    if(sms){
+      // Dispatch already emits technician.on_the_way in the existing database trigger.
+      if(sms.automationId)notification="automation";
+      else {
+        try {notification=await queueVisitText(sms,input.action,step)}
+        catch {notification="unknown"}
+      }
+    }
+    res.json({job:{...saved.data,id:saved.id,version:hash(JSON.stringify(saved.data))},notification});
   }));
   app.patch("/api/scheduling/:id", wrap(async (req, res) => {
     const user = await access(req);

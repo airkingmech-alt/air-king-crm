@@ -292,7 +292,7 @@ export function DispatchBoard({
       j.status !== "Completed" &&
       !(kind === "agenda" && mode === "Day");
     const tiny = kind === "timeline" && s.end - s.start < 60;
-    const description = [label(s), j.type, summary, assigned(j), j.status].join(
+    const description = [label(s), j.type, summary, assigned(j), j.status === "Dispatched" ? "On the way" : j.status].join(
       " · ",
     );
     return (
@@ -321,7 +321,7 @@ export function DispatchBoard({
         <span>{summary}</span>
         {kind !== "timeline" && (
           <span className="ak-owner">
-            {assigned(j)} · {j.status}
+            {assigned(j)} · {j.status === "Dispatched" ? "On the way" : j.status}
           </span>
         )}
         {movable && (

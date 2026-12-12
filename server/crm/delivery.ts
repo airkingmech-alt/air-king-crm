@@ -1,3 +1,4 @@
+import { actions, staleUpdate } from "../../shared/visit-progress";
 import { documentNumber } from "../../shared/document-number";
 import {hasSmsSendNowGrant} from "./sms-send-now-policy";
 import { smsConfigured } from "./readiness";
@@ -7,7 +8,7 @@ import { Resend } from "resend";
 import { MARKETING_RELEASE_READY } from "./marketing-readiness";
 import { marketingStopReason } from "./marketing-guard";
 import {
-  db,
+  db, hash,
   result,
   entity,
   settings,
@@ -324,7 +325,16 @@ function couponHtml(body: string, name: string, values: Row) {
   </div>`;
 }
 export async function stopReason(msg: Row, ctx: Awaited<ReturnType<typeof context>>) {
-  if (msg.reason === "customer_care" || msg.send_now_requested_at) {
+  if (msg.reason?.startsWith("visit:")) {
+    const [,action,id]=msg.reason.split(":");
+    const job=ctx.job?.data;
+    if(!job || !actions.includes(action) || staleUpdate(job,action,id))
+      return "The job changed or this visit update expired.";
+    const step=job.visitProgress[action];
+    if(step.recipientHash!==hash(msg.recipient)||step.bodyHash!==hash(merge(msg.template_snapshot.body,ctx.fields)))
+      return "The confirmed phone or job message changed.";
+  }
+  if (msg.reason === "customer_care" || msg.reason?.startsWith("visit:") || msg.send_now_requested_at) {
     try { if (phone(ctx.contact.phone) !== msg.recipient) return "Customer primary phone changed. Review before sending."; }
     catch { return "Customer primary phone is unavailable."; }
   }

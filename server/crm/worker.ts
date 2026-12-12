@@ -1,3 +1,4 @@
+import { textTemplate, type VisitStep } from "../../shared/visit-progress";
 import { reconcileDirectPayments } from "./card-checkout";
 import { processCallbacks } from "./callbacks";
 import {
@@ -101,14 +102,21 @@ async function processRun(run: Row) {
         throw new Error(
           "The message template is unavailable or has the wrong channel.",
         );
+      // Use the saved dispatch choice only for the on-the-way SMS. Other automation steps are unchanged.
+      const travel = automation.trigger==="technician.on_the_way" && step.action==="sms"
+        ? ctx.job?.data?.visitProgress?.travel as VisitStep|undefined : undefined;
+      if(travel && (!travel.sms || travel.automationId!==automation.id)){
+        await save({status:"stopped",error:"No dispatch text requested from this automation."});
+        return;
+      }
       const message = await queueMessage(
         source,
         step.action,
-        template,
-        automation.trigger === "payment.received"
+        travel ? {...template,body:textTemplate("travel",travel.eta,template.body)} : template,
+        travel ? "visit:"+run.company_id+":"+travel.id : automation.trigger === "payment.received"
           ? "receipt:" + source.metadata.payment_id
           : `run:${run.id}:${run.step_index}`,
-        "automation:" + automation.name,
+        travel ? "visit:travel:"+travel.id : "automation:" + automation.name,
         undefined,
         run.id,
       );

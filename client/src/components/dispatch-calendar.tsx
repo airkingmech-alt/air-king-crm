@@ -1,3 +1,5 @@
+import { availableSteps } from "@shared/visit-progress";
+import { VisitControls, type VisitChoice } from "./visit-controls";
 import { ServiceAddressActions } from "./service-address-actions";
 import { jobServiceAddress } from "../../../shared/service-address";
 import { useEffect, useRef, useState } from "react";
@@ -71,19 +73,61 @@ export function DispatchCalendar({
     id: r.id,
     version: r.version,
   }));
-  const open = (job: any) => {
-    setSelected(job);
-    setNotice("");
+  const appointmentForm = (job: any) => {
     const draft = ["Unscheduled", "Needs Follow-up"].includes(job.status);
-    setForm({
+    return {
       scheduledDate:
         job.scheduledDate || (draft ? businessNow().slice(0, 10) : ""),
       scheduledTime: job.scheduledTime || (draft ? "09:00" : ""),
       durationMinutes: jobDuration(job),
       technician: job.technician || "",
       technicianId: job.technicianId || null,
-    });
+    };
   };
+  const open = (job: any) => {
+    setSelected(job);
+    setNotice("");
+    setForm(appointmentForm(job));
+  };
+  async function updateVisit(choice: VisitChoice) {
+    if (lock.current || !selected) return;
+    lock.current = true;
+    setBusy(true);
+    setNotice("");
+    try {
+      const result = await crm(
+        "scheduling/" + encodeURIComponent(selected.id) + "/progress",
+        "POST",
+        { ...choice, version: selected.version },
+      );
+      open(result.job);
+      const message: Record<string, string> = {
+        none: "No visit text requested.",
+        automation: "On-the-way text requested through Automations.",
+        pending: "Text queued.",
+        sent: "Text sent.",
+        delivered: "Text delivered.",
+        failed: "Text failed. Check customer communications.",
+        cancelled: "Text cancelled.",
+      };
+      setNotice(
+        "Status saved. " +
+          (message[result.notification] ||
+            "Text delivery unconfirmed. Check customer communications before resending."),
+      );
+      window.dispatchEvent(new Event("crm-refresh"));
+    } catch (error: any) {
+      setNotice(
+        error.status
+          ? error.message
+          : "Update unconfirmed. Reopen this appointment to check its status.",
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+      await refetch();
+    }
+  }
   async function save(job: any, change: any) {
     if (lock.current) throw new Error("Wait for the current change to finish.");
     lock.current = true;
@@ -151,6 +195,9 @@ export function DispatchCalendar({
         <Button onClick={() => refetch()}>Try Again</Button>
       </div>
     );
+  const showProgress =
+    selected &&
+    (availableSteps(selected).length > 0 || !!selected.visitProgress);
   const closed =
     selected && ["Completed", "Cancelled"].includes(selected.status);
   const properties = new Map(customers.map((c) => [c.id, c.properties]));
@@ -191,6 +238,19 @@ export function DispatchCalendar({
               customers.find((c) => c.id === selected?.customerId)?.properties,
             ) || selected?.property}
           </p>
+          {showProgress && selected && (
+            <VisitControls
+              key={selected.id + selected.version}
+              job={selected}
+              busy={busy}
+              notice={notice}
+              dirty={
+                JSON.stringify(form) !==
+                JSON.stringify(appointmentForm(selected))
+              }
+              submit={updateVisit}
+            />
+          )}
           <ServiceAddressActions
             address={jobServiceAddress(
               selected,
@@ -198,7 +258,9 @@ export function DispatchCalendar({
             )}
           />
           <p className="text-sm whitespace-pre-wrap">{selected?.description}</p>
-          <p className="text-sm">Status: {selected?.status}</p>
+          {!showProgress && (
+            <p className="text-sm">Status: {selected?.status}</p>
+          )}
           {customers.find((c) => c.id === selected?.customerId) && (
             <EquipmentScanner
               customer={customers.find((c) => c.id === selected?.customerId)!}
@@ -288,7 +350,7 @@ export function DispatchCalendar({
               </Button>
             )}
           </div>
-          {notice && (
+          {notice && !showProgress && (
             <p role="status" className="text-sm">
               {notice}
             </p>
