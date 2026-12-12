@@ -45,6 +45,34 @@ const instructions = `Read the HVAC nameplate in the supplied photo. Treat all i
 Transcribe manufacturer, exact model and serial including leading zeros and hyphens, equipment type, capacity with units, four-digit manufacture year, efficiency with rating type and refrigerant.
 Use only AC, Coil, Furnace, Air Handler, Heat Pump, Mini-Split or Package Unit for equipmentType. Use null with unknown confidence for missing or unclear values. Never complete partly obscured serial or model numbers. Give brief evidence for each reading. Reserve high confidence for directly legible text. Only infer capacity or year from a manufacturer code if unambiguous, mark it inferred, explain the rule and use at most medium confidence. Never infer installation date, efficiency, condition or refrigerant. Note ambiguities and poor image quality. If no readable label is present return all unknowns.`;
 
+// Never log the upstream response body, headers, or request. Error text can echo inputs.
+const limitReasons = new Map([
+  ["credit_balance_exhausted", "The connected API account is out of credits. Check the organization linked to the CRM."],
+  ["organization_spend_limit_exceeded", "The connected organization reached its spending limit."],
+  ["project_spend_limit_exceeded", "The connected project reached its spending limit."],
+  ["api_key_spend_limit_exceeded", "The CRM key reached its spending limit."],
+  ["organization_usage_limit_exceeded", "The connected organization reached its usage limit."],
+  ["billing_hard_limit_reached", "The connected account reached its billing limit."],
+  ["insufficient_quota", "The connected API account has insufficient quota. Check the CRM key’s organization, billing and limits."],
+  ["rate_limit_exceeded", "The scanner hit an API rate limit. Wait before retrying."],
+  ["rate_limit_error", "The scanner hit an API rate limit. Wait before retrying."],
+  ["tokens", "The scanner hit a token rate limit. Wait, then try a cropped label photo."],
+  ["requests", "The scanner hit a request rate limit. Wait before retrying."],
+  ["images", "The scanner hit an image rate limit. Wait before retrying."],
+  ["slow_down", "OpenAI asked the scanner to slow down. Wait before retrying."],
+]);
+async function explainLimit(response: Awaited<ReturnType<typeof fetch>>) {
+  const body = await response.json().catch(() => null);
+  const error = body?.error;
+  const code = [error?.code,error?.type].find(v=>typeof v==="string" && limitReasons.has(v)) ?? "unclassified_429";
+  const kind = ["tokens","requests","images"].includes(error?.type) ? error.type : undefined;
+  const seconds = Number(response.headers.get("retry-after"));
+  const wait = Number.isFinite(seconds) && seconds>0 && seconds<=86400 ? Math.ceil(seconds) : 0;
+  console.warn("Nameplate OpenAI 429",code,kind || "-", "retrySeconds",wait);
+  const reason = limitReasons.get(code) || "OpenAI returned a usage limit without a recognized reason.";
+  return "OpenAI · "+reason+(wait?" Retry after "+wait+" seconds.":"")+" ("+code+(kind && kind!==code?" / "+kind:"")+")";
+}
+
 export async function analyzeNameplate(image:string, request:typeof fetch=fetch) {
   const apiKey=process.env.OPENAI_API_KEY;
   if(!apiKey) throw Object.assign(new Error("Equipment AI is not connected. Ask the owner to configure OPENAI_API_KEY."),{status:503});
@@ -68,7 +96,7 @@ export async function analyzeNameplate(image:string, request:typeof fetch=fetch)
   if(!response.ok){
     const message=[401,403,404].includes(response.status)
       ?"Check the CRM’s OpenAI API key and GPT-4.1 mini access."
-      :response.status===429?"OpenAI usage limit reached. Retry later or check API billing."
+      :response.status===429?await explainLimit(response)
       :response.status===400?"OpenAI could not process this image. Try a clear JPG of the label."
       :"Photo analysis is temporarily unavailable. Retry or enter the equipment manually.";
     throw Object.assign(new Error(message),{status:response.status===429?429:503});
@@ -127,7 +155,10 @@ export function registerEquipmentAnalysis(app:Express) {
     const user=await access(req);
     const input=z.object({customerId:z.string().min(1),image:z.string().max(7_000_100),fileName:z.string().max(250)}).parse(req.body);
     await entity("customers",input.customerId,user.company);
-    if(active.has(user.id) || Date.now()-(recent.get(user.id)||0)<10000) throw Object.assign(new Error("Please wait before analyzing another photo."),{status:429});
+    if(active.has(user.id) || Date.now()-(recent.get(user.id)||0)<10000) {
+      console.warn("Nameplate local cooldown 429");
+      throw Object.assign(new Error("An earlier scan is running or started less than 10 seconds ago. Wait and retry."),{status:429});
+    }
     if(recent.size>1000) for(const [id,time] of Array.from(recent)) if(Date.now()-time>60000) recent.delete(id);
     active.add(user.id);recent.set(user.id,Date.now());
     try {

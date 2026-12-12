@@ -42,6 +42,12 @@ test("mini receives only the image and produces a verified review draft",async()
   fields.serial={value:null,confidence:"unknown",evidence:""};
   await assert.rejects(analyzeNameplate(image,fake({fields,note:""})),/No readable/);
   await assert.rejects(analyzeNameplate(image,async()=>new Response(null,{status:429})),/usage limit/);
+  for(const code of ["project_spend_limit_exceeded","api_key_spend_limit_exceeded","organization_spend_limit_exceeded","credit_balance_exhausted","rate_limit_exceeded"]){
+    const fail=async()=>Response.json({error:{code,type:"insufficient_quota",message:"private"}},{status:429});
+    await assert.rejects(analyzeNameplate(image,fail),(e:any)=>e.status===429&&e.message.includes(code)&&!e.message.includes("private"));
+  }
+  const limited=async()=>Response.json({error:{code:"private",type:"tokens"}},{status:429,headers:{"retry-after":"21"}});
+  await assert.rejects(analyzeNameplate(image,limited),(e:any)=>e.message.includes("token rate")&&e.message.includes("21 seconds")&&!e.message.includes("private"));
   await assert.rejects(analyzeNameplate("https://example.invalid",async()=>{throw Error()}),/Choose a JPG/);
  }finally{
   if(before===undefined)delete process.env.OPENAI_API_KEY;
