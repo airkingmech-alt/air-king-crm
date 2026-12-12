@@ -54,3 +54,40 @@ test("mini receives only the image and produces a verified review draft",async()
   else process.env.OPENAI_API_KEY=before;
  }
 });
+
+import {ageLabel,displaySize,equipmentSummary,retainEquipmentDetails} from "../shared/nameplate-details";
+test("age rolls forward without assuming a specific installation date",()=>{
+  assert.equal(ageLabel(2019,2026),"About 7 years old · 2019");
+  assert.equal(ageLabel(2025,2026),"About 1 year old · 2025");
+  assert.equal(ageLabel(2026,2026),"Built this year");
+  assert.equal(ageLabel(2027,2026),"Year unknown");
+  assert.equal(ageLabel(null,2026),"Year unknown");
+});
+test("explicit cooling capacities display tons without converting heating or mixed ratings",()=>{
+  assert.equal(displaySize("AC","30,000 BTU/h"),"2.5 tons · 30,000 BTU/h cooling");
+  assert.equal(displaySize("Heat Pump","Cooling: 48000 BTUH"),"4 tons · 48,000 BTU/h cooling");
+  assert.equal(displaySize("Furnace","96000 BTU/h"),"96000 BTU/h");
+  assert.equal(displaySize("Heat Pump","Heating: 48000 BTU/h"),"Heating: 48000 BTU/h");
+  assert.equal(displaySize("AC","3 tons"),"3 tons");
+});
+test("a partial scan retains confirmed specs and shows all six details",()=>{
+  const before={brand:"Test",type:"Furnace",model:"001-X",serial:"00001",capacity:"Input 80000 BTU/h · Output 76000 BTU/h",manufactureYear:2018,efficiency:"95% AFUE",notes:"Upstairs"};
+  const merged=retainEquipmentDetails(before,{brand:"",serial:"",capacity:"",manufactureYear:null,efficiency:"",notes:"Label worn"});
+  assert.deepEqual(merged,{...before,notes:"Upstairs\nLabel worn"});
+  assert.equal(equipmentSummary(merged).length,6);
+  assert.equal(equipmentSummary(merged)[5].value,"95% AFUE");
+  assert.equal(equipmentSummary({})[5].value,"Not recorded");
+});
+test("nameplate response populates size and identity without inventing an efficiency",async()=>{
+ const previous=process.env.OPENAI_API_KEY;
+ process.env.OPENAI_API_KEY="mock";
+ try{
+  const values:Record<string,string>={manufacturer:"Example",model:"AC-030",serial:"000-22",equipmentType:"AC",capacity:"Cooling: 30000 BTU/h",manufactureYear:"2019"};
+  const fields=Object.fromEntries(equipmentFields.map(k=>[k,{value:values[k]||null,confidence:values[k]?"high":"unknown",evidence:""}]));
+  const result=await analyzeNameplate("data:image/jpeg;base64,AAAA",async()=>Response.json({status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:JSON.stringify({fields,note:""})}]}]}));
+  assert.equal(result.fields.capacity.value,"2.5 tons · 30,000 BTU/h cooling");
+  assert.equal(result.fields.manufactureYear.value,"2019");
+  assert.equal(result.fields.efficiency.value,null);
+  assert.equal(result.fields.serial.value,"000-22");
+ }finally{if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous}
+});

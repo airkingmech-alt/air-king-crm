@@ -1,3 +1,4 @@
+import { equipmentSummary } from "@shared/nameplate-details";
 import { documentNumber } from "../../../shared/document-number";
 import { ManualQuoteBuilder } from "@/components/manual-quote-builder";
 import { MaintenanceQuoteForm } from "@/components/maintenance-quote-form";
@@ -530,14 +531,16 @@ export default function CustomerDetail() {
                             {sys.status}
                           </span>
                         </div>
-                        <p className="text-xs text-muted-foreground mt-0.5 break-words">
-                          Model: {sys.model || "Not recorded"} · Serial: {sys.serial || "Not recorded"}
-                        </p>
+                        <dl className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-muted/50 p-3 sm:grid-cols-3">
+                          {equipmentSummary(sys).map(({label,value})=>(
+                            <div key={label} className="min-w-0">
+                              <dt className="text-xs text-muted-foreground">{label}</dt>
+                              <dd className="text-sm font-medium break-words [overflow-wrap:anywhere]">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
                         <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1.5 text-xs text-muted-foreground">
-                          <span>Installed: {sys.installDate}</span>
-                          {sys.manufactureYear && <span>Manufactured: {sys.manufactureYear} · Approx. {Math.max(0,new Date().getFullYear()-sys.manufactureYear)} years old</span>}
-                          {sys.capacity && <span>Capacity: {sys.capacity}</span>}
-                          {sys.efficiency && <span>Efficiency: {sys.efficiency}</span>}
+                          {sys.installDate && <span>Installed: {sys.installDate}</span>}
                           {sys.warrantyExp && (
                             <span>Warranty: {sys.warrantyExp}</span>
                           )}
