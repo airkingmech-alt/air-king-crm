@@ -1,3 +1,4 @@
+import {BookButton} from "@/components/service-book";
 import { updateVersioned } from "../../../shared/versioned-save";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -188,6 +189,7 @@ export default function Pricebook() {
   return <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5">
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div><h1 className="text-2xl font-bold">Price Book</h1><p className="text-sm text-muted-foreground">Manage equipment, parts, services, and labor used on quotes and invoices.</p></div>
+      <BookButton/>
       <Button onClick={openNew} className="sm:self-start"><Plus size={16} className="mr-2" /> Add item</Button>
     </div>
 

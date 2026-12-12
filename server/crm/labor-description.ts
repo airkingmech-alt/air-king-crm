@@ -1,3 +1,4 @@
+import { registerRepairMatches } from "./repair-matches";
 import type { Express } from "express";
 import { z } from "zod";
 import { caller } from "./core";
@@ -27,6 +28,7 @@ export async function generateLaborDescription(input:LaborInput):Promise<string>
  }catch(e:any){throw Object.assign(new Error(e.providerSetup ? e.message : "OpenAI drafting is temporarily unavailable. Your current description has not changed. Try again or use a labor template."),{status:503});}
 }
 export function registerLaborDescription(app:Express,generate=generateLaborDescription) {
+ registerRepairMatches(app);
  console.info("Labor description AI (OpenAI): " + (process.env.OPENAI_API_KEY ? "configured" : "not configured; templates available"));
  const active=new Set<string>(),recent=new Map<string,number[]>();
  app.post('/api/crm/quotes/labor-description',async(req,res)=>{

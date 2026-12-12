@@ -1,3 +1,6 @@
+import {ServiceBook} from "@/components/service-book";
+import {billLines,type ServiceLine} from "@shared/service-pricing";
+import {Wrench,HardHat} from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { customerInvoiceAddresses, INVOICE_ADDRESS_MAX, INVOICE_ADDRESS_MAX_LINES, normalizeInvoiceAddress } from "@shared/invoice-address";
 import { documentNumber } from "../../../shared/document-number";
@@ -42,7 +45,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useData } from "@/context/data-context";
-import { fmtCurrency, type InvoiceStatus } from "@/data/mock-data";
+import { fmtCurrencyExact as fmtCurrency, type InvoiceStatus } from "@/data/mock-data";
 import { CustomerCombobox } from "@/components/customer-combobox";
 import { pricebook } from "@/data/pricebook";
 import { crm } from "@/lib/crm-api";
@@ -105,7 +108,7 @@ export default function Invoices() {
     enabled: reportsAllowed,
     refetchInterval: 30000,
   });
-  const { invoices, createInvoice, customers, workOrders } = useData();
+  const { invoices, createInvoice, customers, workOrders, quotes, memberships } = useData();
   const [, navigate] = useLocation();
   const initialJobId = new URLSearchParams(window.location.hash.split("?")[1] || "").get("job");
   const initializedJob = useRef(false);
@@ -120,11 +123,13 @@ export default function Invoices() {
   );
   const [sendTarget, setSendTarget] = useState({ email: "", phone: "" });
   const [invoiceEquipment, setInvoiceEquipment] = useState<string[]>([]);
-  const [lineItems, setLineItems] = useState([{ description: "", quantity: "1", unitPrice: "" }]);
+  const [step,stepTo]=useState<"choose"|"service"|"install"|"edit">("choose");
+  const [started,startServices]=useState(false);
+  const [quoteQuery,searchQuotes]=useState("");
+  const [planId,selectPlan]=useState("");
+  const [lineItems, setLineItems] = useState<ServiceLine[]>([{ description: "", quantity: "1", unitPrice: "" }]);
   const [includeCardFee, setIncludeCardFee] = useState(true);
   const [cardFeePercent, setCardFeePercent] = useState("3");
-  let invoicePreview: ReturnType<typeof prepareInvoiceLines> | null = null;
-  try { invoicePreview = prepareInvoiceLines(lineItems); } catch { /* Show totals only for valid lines. */ }
   const [saving, setSaving] = useState(false);
   const [savedResult,setSavedResult]=useState<{id:string;deliveryError:string|null}|null>(null);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
@@ -137,6 +142,18 @@ export default function Invoices() {
     dueDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
   });
 
+  const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+  const plans=memberships.filter(m=>m.customerId===form.customer&&m.status==="Active"&&m.startDate<=today&&m.renewalDate>=today&&m.tierPlan);
+  const plan=plans.length===1?plans[0]:plans.find(m=>m.id===planId);
+  const percent=plan?.tierPlan?.repairDiscountPercent??0;
+  const billed=billLines(lineItems,percent);
+  const needsPlan=lineItems.some(l=>l.repair)&&plans.length>1&&!plan&&planId!=="none";
+  const addService=(line:ServiceLine)=>{
+    setLineItems(prev=>[...prev.filter(l=>l.description.trim()||l.unitPrice.trim()),line]);
+    stepTo("edit");
+  };
+  let invoicePreview: ReturnType<typeof prepareInvoiceLines> | null = null;
+  try { invoicePreview = prepareInvoiceLines(billed); } catch { /* Show totals only for valid lines. */ }
   const [addressOverride, setAddressOverride] = useState<string | undefined>();
   const invoiceAddresses = customerInvoiceAddresses(customers.find(customer => customer.id === form.customer));
   const invoiceAddress = addressOverride ?? invoiceAddresses.defaultAddress;
@@ -145,7 +162,7 @@ export default function Invoices() {
     const job=workOrders.find(w=>w.id===initialJobId);
     if(!job || initializedJob.current)return;
     initializedJob.current=true;
-    setWorkOrderId(job.id);setProjectName(job.projectName || job.property);
+    stepTo("edit");setWorkOrderId(job.id);setProjectName(job.projectName || job.property);
     setConstructionStage(job.type === "New Construction - Rough-in" ? "Rough-in" : job.type === "New Construction - Finish" ? "Finish" : "");
     setForm(f=>({...f,customer:job.customerId}));
     setLineItems([{description:`${job.type} — ${job.description || job.projectName || job.property}`,quantity:"1",unitPrice:""}]);
@@ -208,7 +225,8 @@ export default function Invoices() {
       return;
     }
     if(constructionStage && !projectName.trim())throw new Error("Enter the house address or project / lot name.");
-    const {items:cleanItems,amount}=prepareInvoiceLines(lineItems);
+    if(needsPlan)throw new Error("Select the covered Crown Care system or no coverage.");
+    const {items:cleanItems,amount}=prepareInvoiceLines(billed);
     const billingAddress = normalizeInvoiceAddress(invoiceAddress);
     if (Array.from(billingAddress).length > INVOICE_ADDRESS_MAX || billingAddress.split("\n").length > INVOICE_ADDRESS_MAX_LINES)
       throw new Error("Enter an address up to four lines and 300 characters.");
@@ -236,7 +254,7 @@ export default function Invoices() {
         })),
       }), invoice => {
         setSavedResult({id:invoice.id,deliveryError:null});
-        setShowCreateDialog(false);
+        setShowCreateDialog(false);selectPlan("");stepTo("choose");
         setForm({customer:"",description:"",amount:"",dueDate:new Date(Date.now()+30*86400000).toISOString().slice(0,10)});
         setLineItems([{description:"",quantity:"1",unitPrice:""}]);
         setInvoiceEquipment([]);setCatalogEquipment([]);setAddressOverride(undefined);
@@ -278,7 +296,7 @@ export default function Invoices() {
         <Button
           size="sm"
           className="bg-primary text-primary-foreground"
-          onClick={() => setShowCreateDialog(true)}
+          onClick={() => {startServices(false);searchQuotes("");stepTo("choose");setShowCreateDialog(true)}}
           data-testid="button-create-invoice"
         >
           <Plus size={16} className="mr-1.5" /> Create Invoice
@@ -452,48 +470,54 @@ export default function Invoices() {
 
       {/* Create Invoice Dialog */}
       <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
-        <DialogContent className="sm:max-w-[720px] max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-[720px] max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>Create New Invoice</DialogTitle>
             <DialogDescription>
-              Build an itemized invoice, then save it as a draft or email it immediately.
+              {step==="choose"?"What type of work did you complete?":step==="service"?"Select a repair or describe the work.":step==="install"?"Start fresh or open an approved quote to invoice it.":"Review the customer and charges before saving."}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label>Add from Price Book</Label>
-              <Input
-                placeholder="Search equipment, parts, services, or labor…"
-                value={catalogSearch}
-                onChange={(event) => setCatalogSearch(event.target.value)}
-              />
-              <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2">
-                {catalogItems
-                  .filter((item) => matchesCatalogSearch(item, catalogSearch))
-                  .map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      onClick={() => addCatalogItem(item)}
-                      disabled={needsCatalogPrice(item)}
-                      className="flex w-full items-center justify-between gap-3 rounded-md p-2 text-left text-xs hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed"
-                    >
-                      <span><span className="font-semibold">{item.name}</span><span className="ml-2 capitalize text-muted-foreground">{item.item_type}</span></span>
-                      <span className="font-semibold shrink-0">{needsCatalogPrice(item) ? "Price needed" : `${fmtCurrency(item.price_cents / 100)} / ${item.unit}`}</span>
-                    </button>
-                  ))}
-                {!catalogItems.length && <p className="p-2 text-xs text-muted-foreground">No active Price Book items yet. You can still enter invoice lines manually.</p>}
-                {!!catalogItems.length && !catalogItems.some(item => matchesCatalogSearch(item, catalogSearch)) && <p className="p-2 text-xs text-muted-foreground">No matching products. Try a size, supplier, SKU, or model.</p>}
-              </div>
+          {started&&<div hidden={step!=="service"} className="space-y-3">
+            <div className="flex justify-between"><Button variant="ghost" onClick={()=>stepTo("choose")}>← Back</Button><Button variant="outline" onClick={()=>stepTo("edit")}>Review invoice</Button></div>
+            <ServiceBook add={addService}/>
+          </div>}
+          {step==="choose"?<>
+            {(form.customer||lineItems.some(l=>l.description||l.unitPrice))&&<div className="rounded-lg border p-3 text-sm">Continuing unsaved invoice · {customers.find(c=>c.id===form.customer)?.name||"No customer selected"}<Button variant="outline" className="mt-2 w-full" onClick={()=>{
+              if(!window.confirm("Discard this unsaved invoice and start fresh?"))return;
+              setForm({customer:"",description:"",amount:"",dueDate:new Date(Date.now()+30*86400000).toISOString().slice(0,10)});
+              setLineItems([{description:"",quantity:"1",unitPrice:""}]);setInvoiceEquipment([]);setCatalogEquipment([]);setAddressOverride(undefined);
+              setIncludeCardFee(true);setCardFeePercent("3");setWorkOrderId("");setProjectName("");setConstructionStage("");selectPlan("");startServices(false);
+            }}>Discard and start fresh</Button></div>}
+            <div className="grid grid-cols-2 gap-3">
+            <Button className="h-32 flex-col gap-3 text-xl" onClick={()=>{startServices(true);stepTo("service")}}><Wrench size={32}/>Service</Button>
+            <Button variant="outline" className="h-32 flex-col gap-3 text-xl" onClick={()=>stepTo("install")}><HardHat size={32}/>Install</Button>
             </div>
+            {(form.customer||lineItems.some(l=>l.description||l.unitPrice))&&<Button variant="secondary" onClick={()=>stepTo("edit")}>Resume unsaved invoice</Button>}
+          </>:step==="service"?null:step==="install"?<>
+            <Button variant="ghost" onClick={()=>stepTo("choose")}>← Back</Button>
+            <Button className="h-14" onClick={()=>stepTo("edit")}>Manual install invoice</Button>
+            <Label>Approved quotes</Label>
+            <Input placeholder="Search customer, quote or project" value={quoteQuery} onChange={e=>searchQuotes(e.target.value)}/>
+            {quotes.filter(q=>q.status==="Won"&&[q.customerName,q.title,documentNumber(q)].join(" ").toLowerCase().includes(quoteQuery.trim().toLowerCase())).map(q=>{
+              const existing=invoices.find(i=>i.quoteId===q.id||workOrders.some(w=>w.quoteId===q.id&&w.id===i.workOrderId));
+              return <button key={q.id} className="rounded-lg border p-3 text-left hover:bg-muted" onClick={()=>navigate(existing?"/invoices/view/"+existing.id:"/proposals/"+q.id)}><strong>{q.customerName} · {documentNumber(q)}</strong><p>{q.title}</p><span className="text-sm text-primary">{existing?"Open invoice":"Review approved quote → Create Invoice"}</span></button>
+            })}
+            {!quotes.some(q=>q.status==="Won")&&<p>No approved quotes available.</p>}
+          </>:<form onSubmit={handleSubmit} className="min-w-0 space-y-4">
+            <div className="flex justify-between"><Button variant="ghost" type="button" onClick={()=>stepTo("choose")}>← Options</Button>
+            <Button type="button" onClick={()=>{startServices(true);stepTo("service")}}>+ Add service</Button></div>
             <div className="space-y-2">
               <Label>Customer *</Label>
               <CustomerCombobox
                 value={form.customer}
-                onChange={(v) => {setForm({ ...form, customer: v });setAddressOverride(undefined);setWorkOrderId("");}}
+                onChange={(v) => {selectPlan("");setForm({ ...form, customer: v });setAddressOverride(undefined);setWorkOrderId("");}}
                 testId="select-invoice-customer"
               />
             </div>
+            {form.customer&&lineItems.some(l=>l.repair)&&<div className="rounded-lg bg-muted p-3 text-sm">
+              {plans.length>1&&<select aria-label="Covered system" className="w-full bg-background p-2" value={planId} onChange={e=>selectPlan(e.target.value)}><option value="">Choose covered system</option>{plans.map(m=><option key={m.id} value={m.id}>{m.propertyAddress} · {m.systemDescription} · {m.tierPlan?.name}</option>)}<option value="none">No coverage</option></select>}
+              {plan?<p>Crown Care {plan.tierPlan?.name} · {percent}% off eligible repairs · {plan.propertyAddress} {plan.systemDescription}</p>:!needsPlan&&<p>No verified Crown Care discount applied. Check coverage before sending.</p>}
+            </div>}
             {form.customer && <div className="space-y-2">
               <Label htmlFor="new-invoice-address">Billing address on invoice</Label>
               <Textarea id="new-invoice-address" value={invoiceAddress} rows={2} maxLength={INVOICE_ADDRESS_MAX} onChange={event => setAddressOverride(event.target.value)} />
@@ -511,13 +535,42 @@ export default function Invoices() {
             <div className="space-y-2">
               <div className="flex items-center justify-between"><Label>Invoice items *</Label><Button type="button" size="sm" variant="outline" onClick={() => setLineItems([...lineItems,{description:"",quantity:"1",unitPrice:""}])}><Plus size={14} className="mr-1"/>Add line</Button></div>
               <div className="space-y-2">
-                {lineItems.map((item,index)=><div key={index} className="grid grid-cols-[1fr_76px_110px_36px] gap-2 items-end">
-                  <div><Label className="text-xs">Description / labor details</Label><Input value={item.description} onChange={e=>setLineItems(lineItems.map((x,i)=>i===index?{...x,description:e.target.value}:x))} placeholder={index===0?"Diagnostic labor, capacitor, installation…":""}/></div>
+                {lineItems.map((item,index)=><div key={index} className="grid grid-cols-[1fr_1fr_36px] sm:grid-cols-[1fr_76px_110px_36px] gap-2 items-end">
+                  <div className="col-span-3 sm:col-span-1"><Label className="text-xs">Description / labor details</Label><Input value={item.description} onChange={e=>setLineItems(lineItems.map((x,i)=>i===index?{...x,description:e.target.value}:x))} placeholder={index===0?"Diagnostic labor, capacitor, installation…":""}/></div>
                   <div><Label className="text-xs">Qty</Label><Input type="number" min=".001" step=".001" value={item.quantity} onChange={e=>setLineItems(lineItems.map((x,i)=>i===index?{...x,quantity:e.target.value}:x))}/></div>
                   <div><Label className="text-xs">Unit price</Label><Input type="number" min="0" step=".01" value={item.unitPrice} onChange={e=>setLineItems(lineItems.map((x,i)=>i===index?{...x,unitPrice:e.target.value}:x))}/></div>
-                  <Button type="button" size="icon" variant="ghost" disabled={lineItems.length===1} onClick={()=>setLineItems(lineItems.filter((_,i)=>i!==index))}>×</Button>
+                  <Button type="button" size="icon" variant="ghost" aria-label="Remove line" onClick={()=>setLineItems(lineItems.length===1?[{description:"",quantity:"1",unitPrice:""}]:lineItems.filter((_,i)=>i!==index))}>×</Button>
+                  {item.repair!==undefined&&<label className="col-span-full text-xs flex items-center gap-2"><input type="checkbox" checked={item.repair} onChange={e=>setLineItems(lineItems.map((x,i)=>i===index?{...x,repair:e.target.checked}:x))}/>Crown Care eligible {item.repair&&percent>0&&item.unitPrice?" · "+fmtCurrency(Number(billed[index].unitPrice))+" each after discount":""}</label>}
                 </div>)}
               </div>
+              <details><summary className="cursor-pointer py-2">Add equipment, parts or labor</summary>
+            <div className="space-y-2">
+              <Label>Add from Price Book</Label>
+              <Input
+                placeholder="Search equipment, parts, services, or labor…"
+                value={catalogSearch}
+                onChange={(event) => setCatalogSearch(event.target.value)}
+              />
+              <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2">
+                {catalogItems
+                  .filter((item) => !item.metadata?.serviceGuide && matchesCatalogSearch(item, catalogSearch))
+                  .map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      onClick={() => addCatalogItem(item)}
+                      disabled={needsCatalogPrice(item)}
+                      className="flex w-full items-center justify-between gap-3 rounded-md p-2 text-left text-xs hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      <span><span className="font-semibold">{item.name}</span><span className="ml-2 capitalize text-muted-foreground">{item.item_type}</span></span>
+                      <span className="font-semibold shrink-0">{needsCatalogPrice(item) ? "Price needed" : `${fmtCurrency(item.price_cents / 100)} / ${item.unit}`}</span>
+                    </button>
+                  ))}
+                {!catalogItems.length && <p className="p-2 text-xs text-muted-foreground">No active Price Book items yet. You can still enter invoice lines manually.</p>}
+                {!!catalogItems.length && !catalogItems.some(item => matchesCatalogSearch(item, catalogSearch)) && <p className="p-2 text-xs text-muted-foreground">No matching products. Try a size, supplier, SKU, or model.</p>}
+              </div>
+            </div>
+              </details>
               <div className="rounded-lg border p-3 space-y-2">
                 <Label htmlFor="include-card-fee" className="flex items-center gap-2 cursor-pointer">
                   <input id="include-card-fee" type="checkbox" checked={includeCardFee} onChange={e=>setIncludeCardFee(e.target.checked)} />
@@ -583,7 +636,7 @@ export default function Invoices() {
                 Save & Send
               </Button>
             </DialogFooter>
-          </form>
+          </form>}
         </DialogContent>
       </Dialog>
 
