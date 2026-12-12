@@ -195,6 +195,9 @@ export function DispatchCalendar({
         <Button onClick={() => refetch()}>Try Again</Button>
       </div>
     );
+  const needsScheduleReview = (j: Record<string, any>) =>
+    ["Scheduled", "Dispatched", "In Progress"].includes(j.status) &&
+    !Number.isFinite(jobStart(j));
   const showProgress =
     selected &&
     (availableSteps(selected).length > 0 || !!selected.visitProgress);
@@ -238,6 +241,13 @@ export function DispatchCalendar({
               customers.find((c) => c.id === selected?.customerId)?.properties,
             ) || selected?.property}
           </p>
+          {selected && needsScheduleReview(selected) && (
+            <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              <strong>Review appointment details</strong>
+              <br />
+              Enter a valid date and time, then save the appointment to use the visit buttons.
+            </p>
+          )}
           {showProgress && selected && (
             <VisitControls
               key={selected.id + selected.version}
