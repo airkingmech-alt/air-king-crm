@@ -1,3 +1,5 @@
+import { useAuth } from "@/context/auth-context";
+import { canAccess } from "@shared/access";
 import { availableSteps } from "@shared/visit-progress";
 import { VisitControls, type VisitChoice } from "./visit-controls";
 import { ServiceAddressActions } from "./service-address-actions";
@@ -55,6 +57,7 @@ export function DispatchCalendar({
     queryFn: () => crm("scheduling"),
     refetchInterval: 30000,
   });
+  const {profile} = useAuth();
   const [selected, setSelected] = useState<any>(null);
   const [form, setForm] = useState<any>({});
   const [busy, setBusy] = useState(false);
@@ -346,6 +349,11 @@ export function DispatchCalendar({
             </label>
           </div>
           <div className="flex flex-wrap gap-2">
+            {selected && selected.status !== "Cancelled" && canAccess(profile, "expenses") && (
+              <Link href={`/expenses?job=${encodeURIComponent(selected.id)}`}>
+                <Button variant="outline">Job Expenses</Button>
+              </Link>
+            )}
             <Link href={`/customers/${selected?.customerId}`}>
               <Button variant="outline">Customer & Equipment</Button>
             </Link>

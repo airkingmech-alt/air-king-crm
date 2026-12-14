@@ -27,6 +27,7 @@ import TimeClock from "@/pages/time-clock";
 import Users from "@/pages/users";
 import Referrals from "@/pages/referrals";
 import Marketing from "@/pages/marketing";
+import Expenses from "@/pages/expenses";
 import Inventory from "@/pages/inventory";
 import Leads from "@/pages/leads";
 import NotFound from "@/pages/not-found";
@@ -51,6 +52,7 @@ function InternalRouter() {
         <Route path="/invoices">{can("invoices") ? <Invoices /> : <AccessDenied />}</Route>
         <Route path="/referrals">{can("referrals") ? <Referrals /> : <AccessDenied />}</Route>
         <Route path="/marketing">{can("marketing") ? <Marketing /> : <AccessDenied />}</Route>
+        <Route path="/expenses">{can("expenses") ? <Expenses /> : <AccessDenied />}</Route>
         <Route path="/inventory">{can("inventory") ? <Inventory /> : <AccessDenied />}</Route>
         <Route path="/automations">{can("automations") ? <Automations /> : <AccessDenied />}</Route>
         <Route path="/text-messages">{["communications", "customers", "quotes", "invoices", "schedule"].every(can) ? <TextMessages /> : <AccessDenied />}</Route>

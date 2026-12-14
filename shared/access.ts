@@ -11,7 +11,7 @@ export function requestFeatures(path: string, method = "GET"): string[] {
   if (p.startsWith("/api/equipment")) return ["customers"];
   if (!p.startsWith("/api/crm/")) return [];
   const part = p.split("/")[3];
-  const feature: Record<string,string> = {quote:"quotes",quotes:"quotes",invoice:"invoices",invoices:"invoices",memberships:"memberships",customers:"customers",inventory:"inventory",marketing:"marketing",referrals:"referrals",coupons:"referrals",automations:"automations",runs:"automations",starters:"automations",templates:"communications",messages:"communications","lead-sources":"leads",reports:"reports"};
+  const feature: Record<string,string> = {quote:"quotes",quotes:"quotes",invoice:"invoices",invoices:"invoices",memberships:"memberships",customers:"customers",expenses:"expenses",inventory:"inventory",marketing:"marketing",referrals:"referrals",coupons:"referrals",automations:"automations",runs:"automations",starters:"automations",templates:"communications",messages:"communications","lead-sources":"leads",reports:"reports"};
   if (part === "config") return method === "GET" ? [] : ["communications"];
   const required = feature[part] ? [feature[part]] : [];
   if(part === "reports") required.push("invoices");

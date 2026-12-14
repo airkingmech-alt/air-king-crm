@@ -1,3 +1,4 @@
+import { registerExpenses } from "./crm/expenses";
 import { registerLaborDescription } from "./crm/labor-description";
 import { registerAddressAutocomplete } from "./crm/address-autocomplete";
 import "dotenv/config";
@@ -67,6 +68,7 @@ app.use((req, res, next) => {
   registerCrm(app);
   registerMarketing(app);
   registerInventory(app);
+  registerExpenses(app);
   registerTimeClock(app);
   registerScheduling(app);
   registerEquipmentAnalysis(app);

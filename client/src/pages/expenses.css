@@ -1,0 +1,302 @@
+.ak-exp {
+  box-sizing: border-box;
+  --ex-line: hsl(var(--border));
+  --ex-blue: #1255bb;
+  --ex-sky: #edf5ff;
+  --ex-ink: #123c76;
+  margin: 0 auto;
+  max-width: 1060px;
+  width: 100%;
+  padding: clamp(14px, 3vw, 34px);
+  font-size: 14px;
+  color: hsl(var(--foreground));
+  overflow-wrap: anywhere;
+}
+.dark .ak-exp {
+  --ex-sky: #172f4d;
+  --ex-ink: #c8e2ff;
+}
+.ak-exp * {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.ak-exp h1,
+.ak-exp h2,
+.ak-exp h3 {
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+.ak-exp h1 {
+  font-size: 30px;
+}
+.ak-exp h2 {
+  font-size: 20px;
+}
+.ak-exp h3 {
+  font-size: 16px;
+}
+.ak-exp small {
+  display: block;
+  font-size: 13px;
+  color: hsl(var(--muted-foreground));
+  line-height: 1.45;
+  font-weight: 400;
+}
+.ak-exp .ex-kicker {
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  font-weight: 700;
+  color: var(--ex-ink);
+  margin-bottom: 4px;
+}
+.ak-exp.ex-stack,
+.ak-exp .ex-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ak-exp .ex-grid,
+.ak-exp .ex-actions,
+.ak-exp .ex-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ak-exp .ex-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ak-exp .ex-between,
+.ak-exp .ex-flex,
+.ak-exp nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ak-exp .ex-between {
+  justify-content: space-between;
+}
+.ak-exp nav {
+  gap: 4px;
+  padding: 5px;
+  border-radius: 12px;
+  background: hsl(var(--muted));
+}
+.ak-exp nav button {
+  background: transparent;
+  flex: auto;
+  border-color: transparent;
+  padding: 7px 10px;
+}
+.ak-exp .ex-panel {
+  border-radius: 14px;
+  background: hsl(var(--card));
+  padding: 17px;
+  border: 1px solid var(--ex-line);
+  box-shadow: 0 2px 4px #14274a05;
+}
+.ak-exp label {
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  gap: 5px;
+  font-size: 13px;
+}
+.ak-exp label.ex-flex {
+  flex-direction: row;
+}
+.ak-exp :where(input:not([hidden]), select, button) {
+  border: 1px solid hsl(var(--input));
+  border-radius: 9px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 400;
+  background: hsl(var(--background));
+  color: inherit;
+  padding: 9px 10px;
+  max-width: 100%;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.ak-exp input[type="checkbox"] {
+  width: 18px;
+  min-height: 18px;
+  accent-color: var(--ex-blue);
+}
+.ak-exp .ex-between input[type="search"] {
+  width: min(100%, 300px);
+}
+.ak-exp button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.ak-exp button:hover:not(:disabled),
+.ak-exp button[aria-pressed="true"] {
+  background: var(--ex-sky);
+  color: var(--ex-ink);
+  border-color: #6ca2e8;
+}
+.ak-exp button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ak-exp .ex-primary,
+.ak-exp nav button[aria-pressed="true"] {
+  background: var(--ex-blue);
+  color: white;
+  border-color: var(--ex-blue);
+}
+.ak-exp button.ex-primary:hover:not(:disabled) {
+  background: #0c449b;
+  color: white;
+}
+.ak-exp .ex-actions button {
+  min-height: 84px;
+  font-size: 16px;
+}
+.ak-exp button.ex-choice {
+  text-align: left;
+  justify-content: flex-start;
+  min-height: 70px;
+  gap: 12px;
+}
+.ak-exp .ex-choice small {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.ak-exp svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.ak-exp .ex-actions svg {
+  width: 24px;
+  height: 24px;
+}
+.ak-exp .ex-rule {
+  border-top: 1px solid var(--ex-line);
+  padding-top: 12px;
+}
+.ak-exp summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.ak-exp summary strong {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+.ak-exp summary small {
+  margin-top: 5px;
+  clear: both;
+}
+.ak-exp details[open] > summary {
+  margin-bottom: 14px;
+}
+.ak-exp .ex-info,
+.ak-exp .ex-success,
+.ak-exp .ex-warning {
+  border-radius: 10px;
+  padding: 12px 15px;
+  background: var(--ex-sky);
+  color: var(--ex-ink);
+}
+.ak-exp .ex-success {
+  background: #d9faec;
+  color: #08563d;
+}
+.ak-exp .ex-warning {
+  background: #fff1d6;
+  color: #874000;
+}
+.ak-exp a,
+.ak-exp .ex-link {
+  font-weight: 600;
+  color: var(--ex-ink);
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ak-exp .ex-bar {
+  height: 6px;
+  background: hsl(var(--muted));
+  border-radius: 6px;
+  margin-top: 7px;
+}
+.ak-exp .ex-bar i {
+  display: block;
+  height: 100%;
+  background: #3981d9;
+  border-radius: 6px;
+}
+.ak-exp img {
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+@media (max-width: 760px) {
+  .ak-exp .ex-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ak-exp .ex-panel {
+    padding: 13px;
+  }
+  .ak-exp .ex-actions,
+  .ak-exp .ex-tiles {
+    gap: 7px;
+  }
+  .ak-exp .ex-actions button {
+    font-size: 13px;
+    flex-direction: column;
+    line-height: 1.2;
+    padding: 7px;
+  }
+  .ak-exp button.ex-choice {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .ak-exp button.ex-choice svg {
+    width: 16px;
+    height: 16px;
+  }
+  .ak-exp .ex-grid > .ex-panel,
+  .ak-exp .ex-tiles > section {
+    grid-column: 1/-1;
+  }
+  .ak-exp input:not([hidden]),
+  .ak-exp select {
+    font-size: 16px;
+  }
+  .ak-exp nav button {
+    font-size: 13px;
+    padding: 5px;
+    flex: 1 0 29%;
+  }
+  .ak-exp .ex-grid > label:first-child:nth-last-child(3) {
+    grid-column: 1/-1;
+  }
+  .ak-exp summary strong {
+    display: block;
+    float: none;
+  }
+}
+.ak-exp button.ex-compact {
+  width: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px;
+}
+.ak-exp .ex-compact > span:last-child {
+  text-align: right;
+  flex: none;
+}

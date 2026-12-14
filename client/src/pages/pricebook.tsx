@@ -46,7 +46,7 @@ export default function Pricebook() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [tab, setTab] = useState<PricebookTab>("all");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.hash.split("?")[1] || "").get("part") || "");
   const [showArchived, setShowArchived] = useState(false);
   const [supplier, setSupplier] = useState("all");
   const [subcategory, setSubcategory] = useState("all");
