@@ -42,6 +42,7 @@ import {
   unitIncrease,
 } from "@shared/unit-prices";
 import "./expenses.css";
+import { JobCostOverview } from "./job-cost-overview";
 
 const path = "crm/expenses";
 const usd = (n: number) => (Number.isFinite(n) ? money(n) : "—");
@@ -1246,7 +1247,17 @@ function CostEditor({
           Leave revenue blank to use linked invoices. Enter the full revenue
           here to replace that figure.
         </small>
-        <Field title="Cost notes" value={note} set={setNote} />
+        <label>
+          Job review & lessons
+          <textarea
+            rows={4}
+            maxLength={1000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="What went well? What cost more than expected? What would you change on the next job?"
+          />
+        </label>
+        <small>Saved with this job when you choose Save job costs.</small>
         <button
           className="ex-primary"
           disabled={
@@ -1276,9 +1287,14 @@ function CostEditor({
 }
 function Costs({ filter, ...p }: Panel & { filter: string }) {
   const [q, search] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const costs = p.s.report!.costs.filter(
     (c) =>
-      (!filter || "job:" + c.job.id === filter) && contains(q, jobTitle(c.job)),
+      (!filter || "job:" + c.job.id === filter) &&
+      (!from || c.job.date >= from) &&
+      (!to || c.job.date <= to) &&
+      contains(q, jobTitle(c.job)),
   );
   return (
     <div className="ex-stack">
@@ -1298,6 +1314,26 @@ function Costs({ filter, ...p }: Panel & { filter: string }) {
           onChange={(e) => search(e.target.value)}
         />
       )}
+      <div className="ex-grid">
+        <label>
+          From job date
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label>
+          Through job date
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+      </div>
+      <JobCostOverview costs={costs} />
+      <h3>Job details & saved reviews</h3>
       {costs.map((c) => (
         <CostEditor
           key={JSON.stringify([
