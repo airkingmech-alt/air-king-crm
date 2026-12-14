@@ -39,6 +39,7 @@ export type Saved = Omit<Purchase, "lines"> & {
   actor: string;
   created: string;
   file: boolean;
+  fileCount?: number;
   revision: number;
 };
 export type Job = {
@@ -315,4 +316,31 @@ export function costJobs(
       missingLabor,
     };
   });
+}
+
+// Keep the originals intact and bound both the upload and the combined AI request.
+export const maxReceiptPhotos = 8;
+export const maxReceiptBytes = 24 * 1024 * 1024;
+export function checkReceiptFiles(files: { type: string; size: number }[]) {
+  if (!files.length || files.length > maxReceiptPhotos)
+    throw new Error("Choose up to 8 photos of one ticket.");
+  if (files.length > 1 && files.some((f) => f.type === "application/pdf"))
+    throw new Error("Choose one PDF by itself or photos of a single ticket.");
+  if (
+    files.some(
+      (f) =>
+        !["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(
+          f.type,
+        ) ||
+        f.size < 1 ||
+        f.size > 10485760,
+    )
+  )
+    throw new Error(
+      "Choose JPEG, PNG or WebP photos or one PDF, up to 10 MB each.",
+    );
+  if (files.reduce((n, f) => n + f.size, 0) > maxReceiptBytes)
+    throw new Error(
+      "Choose smaller photos. One ticket can contain up to 24 MB total.",
+    );
 }

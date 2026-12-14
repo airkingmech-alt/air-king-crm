@@ -12,7 +12,12 @@ import {
   type Workspace,
   type Work,
 } from "../../shared/expenses";
-import { original, scanExpense } from "./expense-scan";
+import {
+  readReceipt,
+  receiptHash,
+  scanExpense,
+  type ReceiptFile,
+} from "./expense-scan";
 import { canAccess } from "../../shared/access";
 
 const bucket = "job-expense-originals";
@@ -66,14 +71,12 @@ function route(
         /^(Check |Choose |Items plus |Only assignments|Move received|Duplicate receipt|Possible duplicate|Refresh this|SKU requires|Receipt scanning|AI |Scan incomplete|Scanner |Please sign|Staff access|Owner access|Expense access|Access to |Another scan|Could not |This receipt|Enter a |Stock |Insufficient available|Location not found|An administrator|Job required|Job not found|Tracked item|Use the serialized|Request key|Wait before|A receipt|The receipt|This location)/.test(
           message,
         );
-      return res
-        .status(e.status || 400)
-        .json({
-          error:
-            safe || e instanceof z.ZodError
-              ? message
-              : "Expense request failed. Refresh and check the ledger before retrying.",
-        });
+      return res.status(e.status || 400).json({
+        error:
+          safe || e instanceof z.ZodError
+            ? message
+            : "Expense request failed. Refresh and check the ledger before retrying.",
+      });
     }
   };
 }
@@ -148,6 +151,7 @@ async function workspace(u: Access): Promise<Workspace> {
       created: r.created_at,
       revision: r.revision,
       file: !!r.object_path,
+      fileCount: originalPaths(r.object_path).length,
     }))
     .sort((a, b) => b.created.localeCompare(a.created));
   const work: Work[] = jobs
@@ -285,11 +289,49 @@ async function workspace(u: Access): Promise<Workspace> {
   };
   return output;
 }
-const file = z.string().max(14_000_000);
+
+// Preserve legacy single-object paths. For multiple pages the same private column
+// holds an ordered list of server-generated paths, never caller-provided paths.
+export function originalPaths(value?: string | null): string[] {
+  if (!value) return [];
+  if (!value.startsWith("[")) return [value];
+  const paths: unknown = JSON.parse(value);
+  if (!Array.isArray(paths) || !paths.every((v) => typeof v === "string"))
+    throw new Error("Could not retrieve the receipt.");
+  return paths;
+}
+async function cleanup(paths: string[]) {
+  if (paths.length)
+    await db()
+      .storage.from(bucket)
+      .remove(paths)
+      .catch(() => {});
+}
+async function storePages(company: string, files: ReceiptFile[]) {
+  const paths: string[] = [];
+  try {
+    for (const f of files) {
+      const object = hash(company) + "/" + randomUUID() + "." + f.ext;
+      const saved = await db()
+        .storage.from(bucket)
+        .upload(object, f.bytes, {
+          contentType: f.type,
+          upsert: false,
+          cacheControl: "0",
+        });
+      if (saved.error) throw new Error("Upload failed");
+      paths.push(object);
+    }
+    return paths;
+  } catch {
+    await cleanup(paths);
+    throw new Error("Could not attach every original. No expense saved.");
+  }
+}
+
 const saveBody = z
   .object({
     receipt: receiptInput,
-    attachment: file.optional(),
     confirm: z.boolean().default(false),
     revision: z.number().int().min(0).default(0),
   })
@@ -321,14 +363,14 @@ export function registerExpenses(app: Express) {
   app.post(
     path + "/scan",
     route(async (u, req, res) => {
-      const image = file.parse(req.body?.attachment);
+      const { files } = await readReceipt(req, res);
       const last = scans.get(u.id) || 0;
       if (last === Infinity) throw new Error("Another scan is in progress.");
       if (Date.now() - last < 3000)
         throw new Error("Wait before scanning again.");
       scans.set(u.id, Infinity);
       try {
-        res.json(await scanExpense(image));
+        res.json(await scanExpense(files));
       } finally {
         scans.set(u.id, Date.now());
       }
@@ -337,32 +379,21 @@ export function registerExpenses(app: Express) {
   app.post(
     path,
     route(async (u, req, res) => {
-      const { receipt, attachment, confirm, revision } = saveBody.parse(
-        req.body,
-      );
-      if (revision && (!u.owner || attachment)) throw exclude();
+      const { fields, files } = await readReceipt(req, res);
+      const { receipt, confirm, revision } = saveBody.parse(fields);
+      if (revision && (!u.owner || files.length)) throw exclude();
       const purchase = allocate(receipt);
-      const originalFile = attachment ? original(attachment) : null;
-      const fingerprint = hash(JSON.stringify([purchase, originalFile?.hash]));
-      let object: string | null = null;
-      if (originalFile) {
-        object = hash(u.company) + "/" + randomUUID() + "." + originalFile.ext;
-        const saved = await db()
-          .storage.from(bucket)
-          .upload(object, originalFile.bytes, {
-            contentType: originalFile.type,
-            upsert: false,
-            cacheControl: "0",
-          });
-        if (saved.error)
-          throw new Error("Could not attach the original. No expense saved.");
-      }
+      const digest = receiptHash(files);
+      const fingerprint = hash(JSON.stringify([purchase, digest]));
+      const paths = await storePages(u.company, files);
+      const object =
+        paths.length > 1 ? JSON.stringify(paths) : (paths[0] ?? null);
       const { data, error } = await db().rpc("record_job_expense", {
         p_company: u.company,
         p_actor: u.id,
         p_receipt: purchase,
         p_object: object,
-        p_hash: originalFile?.hash || null,
+        p_hash: digest,
         p_request: fingerprint,
         p_confirm: confirm,
         p_revision: revision,
@@ -374,18 +405,13 @@ export function registerExpenses(app: Express) {
           error?.code === "P0001" ||
           error?.code === "23505")
       )
-        await db()
-          .storage.from(bucket)
-          .remove([object])
-          .catch(() => {});
+        await cleanup(paths);
       if (error) {
         if (error.message === "Possible duplicate purchase")
-          return res
-            .status(409)
-            .json({
-              error:
-                "Possible duplicate purchase. Same vendor, date and total already exist. Save only if this is a separate purchase.",
-            });
+          return res.status(409).json({
+            error:
+              "Possible duplicate purchase. Same vendor, date and total already exist. Save only if this is a separate purchase.",
+          });
         if (error.code === "23505")
           throw new Error("Duplicate receipt or vendor invoice.");
         throw new Error(error.message);
@@ -410,10 +436,20 @@ export function registerExpenses(app: Express) {
       );
       if (!record?.object_path)
         throw new Error("This receipt has no accessible original.");
+      const pages = originalPaths(record.object_path);
+      const page = z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(pages.length)
+        .parse(req.query.page ?? 1);
+      const object = pages[page - 1];
+      if (!object.startsWith(hash(u.company) + "/")) throw exclude();
+      const suffix = pages.length > 1 ? "-page-" + page : "";
       const link = await db()
         .storage.from(bucket)
-        .createSignedUrl(record.object_path, 120, {
-          download: "receipt-" + id + "." + record.object_path.split(".").pop(),
+        .createSignedUrl(object, 120, {
+          download: "receipt-" + id + suffix + "." + object.split(".").pop(),
         });
       if (link.error) throw new Error("Could not retrieve the receipt.");
       res.json({ url: link.data.signedUrl });

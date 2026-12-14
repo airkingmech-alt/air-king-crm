@@ -300,3 +300,65 @@
   text-align: right;
   flex: none;
 }
+.ak-exp .ex-ticket-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ex-line);
+}
+.ak-exp .ex-ticket-row .ex-flex {
+  gap: 4px;
+}
+.ak-exp .ex-ticket-row button {
+  width: 40px;
+  font-size: 19px;
+}
+.ak-exp .ex-ticket-row .ex-flex button:last-child {
+  color: #b53a32;
+}
+.ak-exp .ex-thumbnail summary {
+  list-style: none;
+  margin: 0;
+}
+.ak-exp .ex-thumbnail summary img {
+  width: 54px;
+  height: 62px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--ex-line);
+}
+.ak-exp .ex-ticket-row:has(details[open]) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.ak-exp .ex-ticket-row details[open] {
+  width: 100%;
+}
+.ak-exp .ex-thumbnail[open] summary::after {
+  content: "Close preview";
+  color: var(--ex-ink);
+}
+.ak-exp .ex-thumbnail[open] summary img {
+  display: none;
+}
+.ak-exp .ex-ticket-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ak-exp fieldset.ex-stack {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+@media (max-width: 370px) {
+  .ak-exp .ex-ticket-row {
+    gap: 5px;
+  }
+  .ak-exp .ex-ticket-row button {
+    width: 34px;
+  }
+}

@@ -19,6 +19,8 @@ import { useAuth } from "@/context/auth-context";
 import { crm } from "@/lib/crm-api";
 import {
   allocate,
+  checkReceiptFiles,
+  maxReceiptPhotos,
   extended,
   localDay,
   money,
@@ -220,21 +222,164 @@ const newLine = (dest: string) => ({
   dest,
 });
 type DraftLine = ReturnType<typeof newLine>;
-type Entry = { data?: string; filename?: string; auto?: boolean };
-function readFile(file: File) {
-  if (
-    !["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(
-      file.type,
-    ) ||
-    file.size > 10485760
-  )
-    throw new Error("Choose a JPEG, PNG, WebP or PDF up to 10 MB.");
-  return new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(new Error("Could not read file."));
-    r.readAsDataURL(file);
-  });
+type Entry = { pages?: File[]; auto?: boolean };
+function ticketBody(pages: File[], fields: object) {
+  if (!pages.length) return fields;
+  const form = new FormData();
+  form.append("fields", JSON.stringify(fields));
+  for (const f of pages)
+    form.append("page", f, "receipt." + f.type.split("/")[1]);
+  return form;
+}
+function Thumbnail({ file, index }: { file: File; index: number }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const src = URL.createObjectURL(file);
+    setUrl(src);
+    return () => URL.revokeObjectURL(src);
+  }, [file]);
+  return (
+    <details className="ex-thumbnail">
+      <summary>
+        <img src={url || undefined} alt={"View photo " + (index + 1)} />
+      </summary>
+      <img src={url || undefined} alt={"Receipt section " + (index + 1)} />
+    </details>
+  );
+}
+function TicketPages({
+  pages,
+  update,
+  disabled,
+  scan,
+  problem,
+}: {
+  pages: File[];
+  update: (p: File[]) => void;
+  disabled: boolean;
+  scan: () => void;
+  problem: (msg: string) => void;
+}) {
+  const camera = useRef<HTMLInputElement>(null),
+    gallery = useRef<HTMLInputElement>(null);
+  const pdf = pages[0]?.type === "application/pdf";
+  const add = (input: HTMLInputElement) => {
+    const next = Array.from(input.files || []);
+    input.value = "";
+    if (!next.length) return;
+    try {
+      const all = pages.concat(next);
+      checkReceiptFiles(all);
+      update(all);
+    } catch (e: any) {
+      problem(e.message);
+    }
+  };
+  const move = (i: number, j: number) => {
+    const next = pages.slice();
+    [next[i], next[j]] = [next[j], next[i]];
+    update(next);
+  };
+  return (
+    <fieldset className="ex-stack" disabled={disabled}>
+      <input
+        hidden
+        type="file"
+        ref={camera}
+        capture="environment"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => add(e.currentTarget)}
+      />
+      <input
+        hidden
+        multiple
+        type="file"
+        ref={gallery}
+        accept={
+          pages.length
+            ? "image/jpeg,image/png,image/webp"
+            : "image/jpeg,image/png,image/webp,application/pdf"
+        }
+        onChange={(e) => add(e.currentTarget)}
+      />
+      {!pdf && (
+        <div>
+          <h3>
+            {pages.length
+              ? pages.length + " of " + maxReceiptPhotos + " photos"
+              : "Attach a receipt (optional)"}
+          </h3>
+          <small>
+            One ticket, top to bottom. Overlap by one line and include the final
+            total. Up to 10 MB each, 24 MB combined.
+          </small>
+        </div>
+      )}
+      {pages.map((f, i) => (
+        <div key={i} className="ex-ticket-row">
+          {pdf ? <FileText /> : <Thumbnail file={f} index={i} />}
+          <div>
+            <b>{pdf ? "PDF" : "Photo " + (i + 1)}</b>
+            <small>{(f.size / 1048576).toFixed(1)} MB</small>
+          </div>
+          <div className="ex-flex">
+            {pages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label={"Move photo " + (i + 1) + " up"}
+                  disabled={i === 0}
+                  onClick={() => move(i, i - 1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={"Move photo " + (i + 1) + " down"}
+                  disabled={i === pages.length - 1}
+                  onClick={() => move(i, i + 1)}
+                >
+                  ↓
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              aria-label={pdf ? "Remove PDF" : "Remove photo " + (i + 1)}
+              onClick={() => update(pages.filter((_, n) => n !== i))}
+            >
+              <Trash2 />
+            </button>
+          </div>
+        </div>
+      ))}
+      {!pdf && pages.length < maxReceiptPhotos && (
+        <div className="ex-ticket-actions">
+          <button type="button" onClick={() => camera.current?.click()}>
+            <Camera />
+            {pages.length ? "Take another photo" : "Take photo"}
+          </button>
+          <button type="button" onClick={() => gallery.current?.click()}>
+            <FileUp />
+            {pages.length ? "Add photos" : "Attach files"}
+          </button>
+        </div>
+      )}
+      {!!pages.length && (
+        <>
+          <button type="button" className="ex-primary" onClick={scan}>
+            {pages.length === 1
+              ? "Scan with AI"
+              : "Scan " + pages.length + " photos together"}
+          </button>
+          <small>
+            AI scans the whole ticket in one request. You can also enter the
+            items manually.
+          </small>
+        </>
+      )}
+    </fieldset>
+  );
 }
 type Submit = (
   endpoint: string,
@@ -261,8 +406,9 @@ function EntryForm({
     [note, setNote] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([newLine(initial)]),
     [dest, setDest] = useState(initial);
-  const [image, setImage] = useState(entry.data),
-    [filename, setFilename] = useState(entry.filename);
+  const [pages, setPages] = useState<File[]>(entry.pages ?? []);
+  const [scanned, setScanned] = useState<File[]>();
+  const changed = !!scanned && scanned !== pages;
   const [reading, setReading] = useState(!!entry.auto),
     [notice, setNotice] = useState(""),
     [problem, setProblem] = useState("");
@@ -280,15 +426,17 @@ function EntryForm({
   const patch = (i: number, edit: Partial<DraftLine>) =>
     setLines((old) => old.map((l, k) => (k === i ? { ...l, ...edit } : l)));
   async function scan() {
-    if (!image) return;
+    if (!pages.length) return;
     setReading(true);
     setNotice("");
     setProblem("");
     try {
-      const r = await crm(path + "/scan", "POST", { attachment: image });
+      const r = await crm(path + "/scan", "POST", ticketBody(pages, {}));
       if (!r.lines?.length)
         throw new Error(r.note || "No items detected. Please enter manually.");
       const val = (n: number | null) => (n == null ? "" : String(n));
+      setScanned(pages);
+      expand(null);
       setVendor(r.vendor);
       setDate(r.date);
       setReference(r.reference);
@@ -306,11 +454,13 @@ function EntryForm({
         })),
       );
       setNotice(
-        "Check every item and the printed total before saving. " +
+        (pages.length > 1
+          ? "Check overlapping rows and the printed total before saving. "
+          : "Check every item and the printed total before saving. ") +
           (r.note || ""),
       );
     } catch (e: any) {
-      setProblem(e.message + " The original stays attached for manual entry.");
+      setProblem(e.message + " All files stay attached for manual entry.");
     } finally {
       setReading(false);
     }
@@ -369,9 +519,16 @@ function EntryForm({
     } catch (e: any) {
       return setProblem(e.message);
     }
+    if (
+      changed &&
+      !window.confirm(
+        "The photos changed after the scan. Save the current items without rescanning?",
+      )
+    )
+      return;
     await post(
       path,
-      { receipt: parsed.data, attachment: image, confirm: confirmed },
+      ticketBody(pages, { receipt: parsed.data, confirm: confirmed }),
       "Expense saved. Stock and job costs updated.",
     );
   };
@@ -381,63 +538,33 @@ function EntryForm({
         <button className="ex-link" disabled={busy} onClick={back}>
           <ArrowLeft /> Cancel
         </button>
-        <h2>{image ? "Review receipt" : "Manual expense"}</h2>
+        <h2>{pages.length ? "Review receipt" : "Manual expense"}</h2>
       </div>
       <div className="ex-panel ex-stack">
-        {image ? (
-          <div className="ex-flex">
-            {image.startsWith("data:image/") && (
-              <details>
-                <summary>View photo</summary>
-                <img alt="Original receipt" src={image} />
-              </details>
-            )}
-            <span>{filename}</span>
-            {!reading && (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    !lines.some((l) => l.description || l.unit) ||
-                    window.confirm(
-                      "Replace the receipt fields and items with a new scan?",
-                    )
-                  )
-                    void scan();
-                }}
-              >
-                Scan with AI
-              </button>
-            )}
-            <button
-              disabled={reading || busy}
-              onClick={() => {
-                setImage(undefined);
-                setFilename("");
-                setNotice("");
-              }}
-            >
-              Remove file
-            </button>
-          </div>
-        ) : (
-          <label>
-            Attach original without scanning
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (f)
-                  try {
-                    setImage(await readFile(f));
-                    setFilename(f.name);
-                  } catch (err: any) {
-                    setProblem(err.message);
-                  }
-              }}
-            />
-          </label>
+        <TicketPages
+          pages={pages}
+          disabled={busy || reading}
+          update={(next) => {
+            setPages(next);
+            setProblem("");
+            setNotice("");
+          }}
+          problem={setProblem}
+          scan={() => {
+            if (
+              !lines.some((l) => l.description || l.unit) ||
+              window.confirm(
+                "Replace the receipt fields and items with a new scan of all attached pages?",
+              )
+            )
+              void scan();
+          }}
+        />
+        {changed && (
+          <p className="ex-warning">
+            Photos changed. Scan again or check that the current items match all
+            attached photos before saving.
+          </p>
         )}
         {reading && (
           <p role="status" className="ex-info">
@@ -717,10 +844,10 @@ function ReceiptRow({ s, post, busy, r }: { r: Saved } & Panel) {
   const [lines, setLines] = useState(r.lines),
     [error, setError] = useState("");
   const changed = lines.some((l, i) => l.dest !== r.lines[i].dest);
-  const { actor, created, file, revision, ...purchase } = r;
-  const original = async () => {
+  const { actor, created, file, fileCount = 1, revision, ...purchase } = r;
+  const original = async (page: number) => {
     try {
-      const result = await crm(path + "/original/" + r.id);
+      const result = await crm(path + "/original/" + r.id + "?page=" + page);
       const a = document.createElement("a");
       a.href = result.url;
       a.rel = "noreferrer noopener";
@@ -739,7 +866,11 @@ function ReceiptRow({ s, post, busy, r }: { r: Saved } & Panel) {
         <strong>{usd(r.total)}</strong>
         <small>
           {r.date} · {lines.length} item{lines.length === 1 ? "" : "s"}{" "}
-          {file ? "· Original on file" : ""}{" "}
+          {fileCount > 1
+            ? "· " + fileCount + " photos"
+            : file
+              ? "· Original on file"
+              : ""}{" "}
           {s.report &&
             "· " +
               (s.report.staff.find((t) => t.id === actor)?.name ||
@@ -752,11 +883,15 @@ function ReceiptRow({ s, post, busy, r }: { r: Saved } & Panel) {
         </small>
       </summary>
       <div className="ex-stack">
-        {file && (
-          <button onClick={original}>
-            <FileText /> Download original
-          </button>
-        )}
+        {file &&
+          Array.from({ length: fileCount }, (_, i) => (
+            <button key={i} onClick={() => original(i + 1)}>
+              <FileText />
+              {fileCount > 1
+                ? "Download photo " + (i + 1)
+                : "Download original"}
+            </button>
+          ))}
         {error && <p role="alert">{error}</p>}
         {r.note && <p>{r.note}</p>}
         {lines.map((l, i) => (
@@ -1607,13 +1742,16 @@ export default function Expenses() {
     setEntry(value);
     top.current?.scrollIntoView();
   };
-  const attach = async (f?: File) => {
-    if (f)
-      try {
-        open({ filename: f.name, data: await readFile(f), auto: true });
-      } catch (e: any) {
-        setError(e.message);
-      }
+  const attach = (input: HTMLInputElement, auto: boolean) => {
+    const pages = Array.from(input.files || []);
+    input.value = "";
+    if (!pages.length) return;
+    try {
+      checkReceiptFiles(pages);
+      open({ pages, auto: auto && pages.length === 1 });
+    } catch (e: any) {
+      setError(e.message);
+    }
   };
   const post: Submit = async (endpoint, body, message) => {
     if (lock.current) return false;
@@ -1725,18 +1863,17 @@ export default function Expenses() {
             capture="environment"
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => {
-              void attach(e.target.files?.[0]);
-              e.target.value = "";
+              attach(e.currentTarget, false);
             }}
           />
           <input
             hidden
             type="file"
             ref={file}
+            multiple
             accept="image/jpeg,image/png,image/webp,application/pdf"
             onChange={(e) => {
-              void attach(e.target.files?.[0]);
-              e.target.value = "";
+              attach(e.currentTarget, true);
             }}
           />
           <div className="ex-actions">
@@ -1758,8 +1895,9 @@ export default function Expenses() {
             </button>
           </div>
           <small>
-            Scan or upload sends one image or PDF (up to 10 MB) to OpenAI for
-            itemization. Use manual entry to attach a file without AI.
+            For long tickets, take or select up to 8 photos. Single uploads scan
+            automatically. AI sends the receipt to OpenAI. Use manual entry to
+            attach files without scanning.
           </small>
           <nav aria-label="Expenses">
             {tabs.map((t) => (
