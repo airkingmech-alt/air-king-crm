@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, useEffect, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useParams } from "wouter";
 import {
   Camera,
   FileUp,
@@ -22,17 +22,25 @@ import {
   checkReceiptFiles,
   maxReceiptPhotos,
   extended,
+  lineAmounts,
   localDay,
   money,
   normalize,
   partKey,
   priorPurchases,
   receiptInput,
+  stockShare,
   type Job,
   type Saved,
   type Workspace,
   type JobCost,
 } from "@shared/expenses";
+import {
+  compareUnits,
+  parseUnitCost,
+  unitMoney,
+  unitIncrease,
+} from "@shared/unit-prices";
 import "./expenses.css";
 
 const path = "crm/expenses";
@@ -221,7 +229,7 @@ const newLine = (dest: string) => ({
   category: "Materials",
   dest,
 });
-type DraftLine = ReturnType<typeof newLine>;
+type DraftLine = ReturnType<typeof newLine> & { splitId?: string };
 type Entry = { pages?: File[]; auto?: boolean };
 function ticketBody(pages: File[], fields: object) {
   if (!pages.length) return fields;
@@ -434,7 +442,7 @@ function EntryForm({
       const r = await crm(path + "/scan", "POST", ticketBody(pages, {}));
       if (!r.lines?.length)
         throw new Error(r.note || "No items detected. Please enter manually.");
-      const val = (n: number | null) => (n == null ? "" : String(n));
+      const val = (n: string | number | null) => (n == null ? "" : String(n));
       setScanned(pages);
       expand(null);
       setVendor(r.vendor);
@@ -471,12 +479,13 @@ function EntryForm({
       void scan();
     }
   }, []);
-  const prepared = lines.map((l) => ({
+  const prepared = lines.map(({ unit, ...l }) => ({
     ...l,
-    unit: toCents(l.unit),
+    ...parseUnitCost(unit),
     qty: Number(l.qty),
   }));
-  const subtotal = sum(prepared.map(extended)),
+  const amounts = lineAmounts(prepared);
+  const subtotal = sum(amounts),
     expected = subtotal + toCents(tax || "0") - toCents(discount || "0");
   const parsed = receiptInput.safeParse({
     id,
@@ -512,7 +521,7 @@ function EntryForm({
     setProblem("");
     if (!parsed.success)
       return setProblem(
-        "Enter the vendor, date, printed total and each item's description, positive quantity and nonnegative unit cost. Use up to three quantity decimals and two dollar decimals.",
+        "Enter the vendor, date, printed total and each item's description, positive quantity and nonnegative unit cost. Use up to three decimals for quantity and two for tax, discount and total. Unit costs accept any number of decimal places.",
       );
     try {
       allocate(parsed.data);
@@ -609,7 +618,10 @@ function EntryForm({
         </div>
         <div className="ex-between">
           <h2>Items ({lines.length})</h2>
-          <small>Change any row to split the purchase.</small>
+          <small>
+            Enter all the decimals printed for each unit cost. Line totals round
+            to cents.
+          </small>
         </div>
         {lines.map((l, i) => {
           const prior = history
@@ -618,6 +630,8 @@ function EntryForm({
               (h) =>
                 normalize(h.vendor) === normalize(vendor) && h.date <= date,
             );
+          const increase =
+            s.owner && prior ? unitIncrease(prepared[i], prior) : "";
           if (
             lines.length >= 4 &&
             i !== expanded &&
@@ -634,17 +648,15 @@ function EntryForm({
                 <span>
                   <b>{l.description}</b>
                   <small>
-                    {l.part} · {l.qty} × {usd(prepared[i].unit)} · {l.category}
+                    {l.part} · {l.qty} × {unitMoney(prepared[i])} · {l.category}
                   </small>
                   <small>{place(s, l.dest)}</small>
-                  {s.owner && prior && prior.unit < prepared[i].unit && (
-                    <small className="ex-warning">
-                      Up {usd(prepared[i].unit - prior.unit)} per item
-                    </small>
+                  {prior && increase && (
+                    <small className="ex-warning">Up {increase} per item</small>
                   )}
                 </span>
                 <span>
-                  <b>{usd(extended(prepared[i]))}</b>
+                  <b>{usd(amounts[i])}</b>
                   <small>Edit</small>
                 </span>
               </button>
@@ -654,7 +666,7 @@ function EntryForm({
             <div key={i} className="ex-panel ex-stack">
               <div className="ex-between">
                 <b>
-                  Item {i + 1} · {usd(extended(prepared[i]))}
+                  Item {i + 1} · {usd(amounts[i])}
                 </b>
                 <button
                   aria-label={"Remove item " + (i + 1)}
@@ -684,6 +696,7 @@ function EntryForm({
                 />
                 <Field
                   title="Unit cost ($)"
+                  hint="e.g. 0.12345"
                   kind="money"
                   value={l.unit}
                   set={(unit) => patch(i, { unit })}
@@ -709,16 +722,17 @@ function EntryForm({
                   </select>
                 </label>
               </div>
-              {s.owner && prior && prior.unit < prepared[i].unit && (
+              {prior && increase && (
                 <p className="ex-warning">
-                  Price up {usd(prepared[i].unit - prior.unit)} each from{" "}
-                  {usd(prior.unit)} on {prior.date}.
+                  Price up {increase} each from {unitMoney(prior)} on{" "}
+                  {prior.date}.
                 </p>
               )}
               {Number(l.qty) > 1 && (
                 <button
                   className="ex-link"
-                  onClick={() =>
+                  onClick={() => {
+                    const splitId = l.splitId ?? crypto.randomUUID();
                     setLines(
                       lines.flatMap((v, k) =>
                         k !== i
@@ -726,15 +740,16 @@ function EntryForm({
                           : [
                               {
                                 ...v,
+                                splitId,
                                 qty: String(
                                   Math.round((Number(v.qty) - 1) * 1000) / 1000,
                                 ),
                               },
-                              { ...v, qty: "1" },
+                              { ...v, splitId, qty: "1" },
                             ],
                       ),
-                    )
-                  }
+                    );
+                  }}
                 >
                   Split off one unit
                 </button>
@@ -901,7 +916,7 @@ function ReceiptRow({ s, post, busy, r }: { r: Saved } & Panel) {
               <b>{usd(l.amount)}</b>
             </div>
             <small>
-              {l.part} · {l.category} · {l.qty} × {usd(l.unit)}
+              {l.part} · {l.category} · {l.qty} × {unitMoney(l)}
             </small>
             {s.owner && !r.lines[i].dest.startsWith("stock:") ? (
               <label>
@@ -1056,7 +1071,11 @@ function Stock({ s, post, busy, initial }: Panel & { initial: string }) {
             Apply to job{" "}
             {selected.unit !== undefined &&
               units > 0 &&
-              usd(Math.round((units * selected.unit) / 1000))}
+              usd(
+                selected.value
+                  ? stockShare(selected.value, units)
+                  : Math.round((units * selected.unit) / 1000),
+              )}
           </button>
         </div>
       ) : (
@@ -1087,7 +1106,13 @@ function Stock({ s, post, busy, initial }: Panel & { initial: string }) {
                   </small>
                   <small>
                     {b.available} available{" "}
-                    {b.unit !== undefined && "· " + usd(b.unit) + " each"}
+                    {b.value
+                      ? "· " +
+                        usd(
+                          stockShare(b.value, Math.round(b.available * 1000)),
+                        ) +
+                        " available value"
+                      : b.unit !== undefined && "· " + usd(b.unit) + " each"}
                   </small>
                 </div>
                 <button
@@ -1143,11 +1168,21 @@ function CostEditor({
       </summary>
       <div className="ex-stack">
         <div className="ex-rule">
-          <h3>Direct purchases · {usd(c.direct)}</h3>
+          <div className="ex-between">
+            <h3>Direct purchases · {usd(c.direct)}</h3>
+            {!open && (
+              <Link href={"/expenses/job/" + encodeURIComponent(c.job.id)}>
+                Job receipts →
+              </Link>
+            )}
+          </div>
           {lines.map((l, i) => (
             <p key={i} className="ex-between">
               <span>
-                {l.vendor} · {l.qty} × {l.description} ({l.category})
+                {l.vendor} · {l.description} ({l.category})
+                <small>
+                  {l.qty} × {unitMoney(l)} before receipt tax and discounts
+                </small>
               </span>
               <b>{usd(l.amount)}</b>
             </p>
@@ -1321,22 +1356,15 @@ function PriceHistory({ s }: { s: Workspace }) {
           for (const v of group)
             if (!vendors.has(normalize(v.vendor)))
               vendors.set(normalize(v.vendor), v);
-          const offers = Array.from(vendors.values()).sort(
-            (a, b) => a.unit - b.unit,
-          );
+          const offers = Array.from(vendors.values()).sort(compareUnits);
           const alerts = offers.flatMap((v) => {
             const old = group.find(
               (g) =>
                 g.id !== v.id && normalize(g.vendor) === normalize(v.vendor),
             );
-            return old && old.unit < v.unit
-              ? [
-                  v.vendor +
-                    " up " +
-                    usd(v.unit - old.unit) +
-                    " since " +
-                    old.date,
-                ]
+            const increase = old && unitIncrease(v, old);
+            return old && increase
+              ? [v.vendor + " up " + increase + " since " + old.date]
               : [];
           });
           return (
@@ -1345,17 +1373,19 @@ function PriceHistory({ s }: { s: Workspace }) {
                 <span>
                   {h.description} {h.part && "· " + h.part}
                 </span>
-                <strong>{usd(h.unit)}</strong>
+                <strong>{unitMoney(h)}</strong>
                 <small>
-                  Lowest recent price · {offers[0].vendor} {usd(offers[0].unit)}{" "}
-                  · {group.length} purchases
+                  Lowest recent price · {offers[0].vendor}{" "}
+                  {unitMoney(offers[0])} · {group.length} purchases
                 </small>
                 {alerts.map((a) => (
                   <small key={a} className="ex-warning">
                     {a}
                   </small>
                 ))}
-                {book.some((b) => b.cost_cents !== h.unit) && (
+                {book.some(
+                  (b) => compareUnits({ unit: b.cost_cents }, h) !== 0,
+                ) && (
                   <small>
                     Price Book cost differs · Review suggested update
                   </small>
@@ -1368,7 +1398,7 @@ function PriceHistory({ s }: { s: Workspace }) {
                     <span>
                       {v.vendor} · {v.date}
                     </span>
-                    <b>{usd(v.unit)}</b>
+                    <b>{unitMoney(v)}</b>
                   </p>
                 ))}
                 <div className="ex-info">
@@ -1378,8 +1408,8 @@ function PriceHistory({ s }: { s: Workspace }) {
                     </p>
                   ))}
                   <p>
-                    Suggested cost {usd(h.unit)} · Sale{" "}
-                    {usd(Math.round(h.unit / 0.8))} at 20% margin
+                    Suggested cost {unitMoney(h)} · Sale{" "}
+                    {usd(extended({ ...h, qty: 1.25 }))} at 20% margin
                   </p>
                   <Link
                     href={
@@ -1396,7 +1426,7 @@ function PriceHistory({ s }: { s: Workspace }) {
                     <span>
                       {v.date} · {v.vendor} · Qty {v.qty}
                     </span>
-                    <b>{usd(v.unit)}</b>
+                    <b>{unitMoney(v)}</b>
                   </p>
                 ))}
               </div>
@@ -1702,7 +1732,11 @@ function Setup({ s, post, busy }: Panel) {
     </div>
   );
 }
-export default function Expenses() {
+export default function Expenses({
+  costingOnly = false,
+}: {
+  costingOnly?: boolean;
+}) {
   const { profile } = useAuth();
   const qc = useQueryClient();
   const request = useQuery<Workspace>({
@@ -1723,12 +1757,11 @@ export default function Expenses() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
-  const [filter, setFilter] = useState(
-    () =>
-      new URLSearchParams(window.location.hash.split("?")[1] || "").get(
-        "job",
-      ) || "",
-  );
+  const { job: selectedJob } = useParams();
+  const filter =
+    selectedJob ||
+    new URLSearchParams(window.location.hash.split("?")[1] || "").get("job") ||
+    "";
   const camera = useRef<HTMLInputElement>(null),
     file = useRef<HTMLInputElement>(null),
     lock = useRef(false),
@@ -1794,7 +1827,7 @@ export default function Expenses() {
             <button onClick={() => request.refetch()}>Retry</button>
           </>
         ) : (
-          <p>Loading expenses…</p>
+          <p>{costingOnly ? "Loading job costs…" : "Loading expenses…"}</p>
         )}
       </div>
     );
@@ -1810,12 +1843,14 @@ export default function Expenses() {
     <div ref={top} className="ak-exp ex-stack">
       <div className="ex-between">
         <div>
-          <small className="ex-kicker">AIR KING / PURCHASING</small>
-          <h1>Expenses</h1>
+          <small className="ex-kicker">
+            {costingOnly ? "AIR KING / OPERATIONS" : "AIR KING / PURCHASING"}
+          </small>
+          <h1>{costingOnly ? "Job Costing" : "Expenses"}</h1>
         </div>
         {!entry && (
           <button
-            aria-label="Refresh expenses"
+            aria-label={costingOnly ? "Refresh job costs" : "Refresh expenses"}
             disabled={busy}
             onClick={() => request.refetch()}
           >
@@ -1826,7 +1861,7 @@ export default function Expenses() {
       {job && !entry && (
         <div className="ex-info ex-between">
           <span>Job · {jobTitle(job)}</span>
-          <Link href="/expenses" onClick={() => setFilter("")}>
+          <Link href={costingOnly ? "/job-costing" : "/expenses"}>
             All jobs
           </Link>
         </div>
@@ -1841,7 +1876,13 @@ export default function Expenses() {
           {error}
         </p>
       )}
-      {entry ? (
+      {costingOnly ? (
+        s.report ? (
+          <Costs {...panel} filter={initial} />
+        ) : (
+          <p role="alert">Owner access required.</p>
+        )
+      ) : entry ? (
         <EntryForm
           {...panel}
           entry={entry}

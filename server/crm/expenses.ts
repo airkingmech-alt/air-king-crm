@@ -19,6 +19,7 @@ import {
   type ReceiptFile,
 } from "./expense-scan";
 import { canAccess } from "../../shared/access";
+import { stockForJobs } from "./expense-stock";
 
 const bucket = "job-expense-originals";
 type Access = {
@@ -231,7 +232,9 @@ async function workspace(u: Access): Promise<Workspace> {
     rows(
       u,
       "inventory_movements",
-      "id,item_id,job_id,kind,quantity_units,unit_cost_cents",
+      "id,item_id,job_id,kind,quantity_units,unit_cost_cents,location_id,notes,created_at",
+      {},
+      "created_at,id",
     ),
     rows(u, "expense_rates", "employee,date,rate", {}, "employee,date"),
     rows(u, "expense_job_settings", "job,revenue,manual,skip,note", {}, "job"),
@@ -243,6 +246,11 @@ async function workspace(u: Access): Promise<Workspace> {
     date: r.date,
     rate: Number(r.rate),
   }));
+  const { usage, values } = stockForJobs(saved, moves, parts);
+  for (const balance of output.stock) {
+    const value = values.get(balance.item);
+    if (value) balance.value = value;
+  }
   const costs = costJobs(
     work,
     saved,
@@ -255,16 +263,7 @@ async function workspace(u: Access): Promise<Workspace> {
         status: b.data.status,
         amount: Math.round(Number(b.data.amount) * 100),
       })),
-    moves
-      .filter((m) => m.job_id && ["Job Usage", "Return"].includes(m.kind))
-      .map((m) => ({
-        job: m.job_id,
-        name: parts.get(m.item_id)?.name || "Stock",
-        qty: -Number(m.quantity_units) / 1000,
-        cost: Math.round(
-          (-Number(m.quantity_units) * Number(m.unit_cost_cents)) / 1000,
-        ),
-      })),
+    usage,
     pay,
     people,
     new Map(

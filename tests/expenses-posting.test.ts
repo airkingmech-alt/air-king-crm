@@ -172,3 +172,26 @@ test("foreign and disabled staff denied, no direct browser privileges", async ()
     [{ rates: false, receipts: false, rpc: false, bucket: false }],
   );
 });
+
+test("receipt JSON preserves supplier precision when reassigned from a job to truck stock", async () => {
+  const p = receipt("SUBCENT", "job:job");
+  p.lines[0] = { ...p.lines[0], unit: 12, unitPrice: "0.1234500", qty: 100 };
+  p.tax = 0;
+  p.total = 1235;
+  await save(p, owner);
+  p.lines[0].dest = "stock:" + truck;
+  await save(p, owner, 1);
+  const saved = await pg.query(
+    "select receipt->'lines'->0->>'unitPrice' as price, (receipt->'lines'->0->>'amount')::int as cents from job_expenses where id=$1",
+    [p.id],
+  );
+  assert.deepEqual(saved.rows, [{ price: "0.1234500", cents: 1235 }]);
+  await assert.rejects(
+    save(
+      { ...p, lines: [{ ...p.lines[0], unitPrice: "0.1234501" }] },
+      owner,
+      2,
+    ),
+    /Only assignments/,
+  );
+});

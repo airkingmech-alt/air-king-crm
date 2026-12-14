@@ -53,6 +53,8 @@ function InternalRouter() {
         <Route path="/referrals">{can("referrals") ? <Referrals /> : <AccessDenied />}</Route>
         <Route path="/marketing">{can("marketing") ? <Marketing /> : <AccessDenied />}</Route>
         <Route path="/expenses">{can("expenses") ? <Expenses /> : <AccessDenied />}</Route>
+        <Route path="/expenses/job/:job">{can("expenses") ? <Expenses key="job-receipts" /> : <AccessDenied />}</Route>
+        <Route path="/job-costing">{profile?.role === "owner" ? <Expenses key="job-costing" costingOnly /> : <AccessDenied />}</Route>
         <Route path="/inventory">{can("inventory") ? <Inventory /> : <AccessDenied />}</Route>
         <Route path="/automations">{can("automations") ? <Automations /> : <AccessDenied />}</Route>
         <Route path="/text-messages">{["communications", "customers", "quotes", "invoices", "schedule"].every(can) ? <TextMessages /> : <AccessDenied />}</Route>

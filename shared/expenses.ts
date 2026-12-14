@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { consistentUnit, extended, type UnitCost } from "./unit-prices";
+export { extended };
 
 const name = z.string().trim().min(1).max(180);
 export const cents = z.number().int().min(0).max(1_000_000_000);
@@ -15,10 +17,13 @@ export const lineInput = z
       .max(1000000)
       .refine((q) => Math.abs(q * 1000 - Math.round(q * 1000)) < 0.000001),
     unit: cents,
+    unitPrice: z.string().optional(),
+    splitId: z.string().uuid().optional(),
     category: name,
     dest: destination,
   })
-  .strict();
+  .strict()
+  .refine(consistentUnit, "Check unit cost.");
 export const receiptInput = z
   .object({
     id: z.string().uuid(),
@@ -53,6 +58,21 @@ export type Job = {
 };
 export type Staff = { id: string; name: string };
 export type Location = { id: string; name: string; type: string };
+// Weighted landed value for inventory with fractional supplier prices.
+// Quantities here use the inventory ledger's thousandths of a unit.
+export type StockValue = { units: number; cents: number };
+export function stockShare(value: StockValue, units: number) {
+  if (
+    !Number.isSafeInteger(units) ||
+    !Number.isSafeInteger(value.units) ||
+    !Number.isSafeInteger(value.cents) ||
+    value.units <= 0
+  )
+    return NaN;
+  const n = BigInt(value.units);
+  const amount = BigInt(value.cents) * BigInt(Math.abs(units));
+  return Math.sign(units) * Number((amount + n / BigInt(2)) / n);
+}
 export type Balance = {
   item: string;
   location: string;
@@ -60,6 +80,7 @@ export type Balance = {
   sku: string;
   available: number;
   unit?: number;
+  value?: StockValue;
 };
 export type BookPart = {
   name: string;
@@ -145,12 +166,25 @@ export const partKey = (l: Pick<Line, "part" | "description">) =>
   l.part.trim()
     ? "sku:" + normalize(l.part)
     : "name:" + normalize(l.description);
-export const extended = (l: Pick<Line, "qty" | "unit">) =>
-  Math.round((Math.round(l.qty * 1000) * l.unit) / 1000);
+
+// A split changes where a printed line goes. Keep any fractional penny
+// with that line, even when it is divided among several jobs or trucks.
+export function lineAmounts(lines: Line[]) {
+  const splitTotals = new Map<string, { units: number; cents: number }>();
+  return lines.map((line) => {
+    if (!line.splitId || !line.unitPrice) return extended(line);
+    const key = JSON.stringify([line.splitId, partKey(line), line.unitPrice]);
+    const prior = splitTotals.get(key) ?? { units: 0, cents: 0 };
+    const units = prior.units + Math.round(line.qty * 1000);
+    const cents = extended({ ...line, qty: units / 1000 });
+    splitTotals.set(key, { units, cents });
+    return cents - prior.cents;
+  });
+}
 
 // Round cumulative shares, not each share independently. The last cent stays on the receipt.
 export function allocate(p: Purchase) {
-  const amounts = p.lines.map(extended);
+  const amounts = lineAmounts(p.lines);
   const subtotal = amounts.reduce((a, b) => a + b, 0);
   if (
     !Number.isSafeInteger(subtotal) ||
@@ -179,16 +213,15 @@ export function allocate(p: Purchase) {
 export function priorPurchases(receipts: Saved[]) {
   const groups = new Map<
     string,
-    {
+    ({
       vendor: string;
       date: string;
       created: string;
       description: string;
       part: string;
-      unit: number;
       qty: number;
       id: string;
-    }[]
+    } & UnitCost)[]
   >();
   for (const r of receipts)
     for (const l of r.lines) {
@@ -201,6 +234,7 @@ export function priorPurchases(receipts: Saved[]) {
         description: l.description,
         part: l.part,
         unit: l.unit,
+        unitPrice: l.unitPrice,
         qty: l.qty,
         id: r.id,
       });
