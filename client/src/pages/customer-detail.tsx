@@ -127,6 +127,15 @@ export default function CustomerDetail() {
   const [showNoteDialog, setShowNoteDialog] = useState(false);
   const [noteText, setNoteText] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const photoLock = useRef(false);
+  const [savingPhotos, setSavingPhotos] = useState(false);
+  const [photoDialog, setPhotoDialog] = useState(false);
+  const [activeTab, setActiveTab] = useState("overview");
+  useEffect(() => {
+    const requested = new URLSearchParams(search).get("tab");
+    setActiveTab(requested === "activity" || requested === "properties" || requested === "photos" ? requested : "overview");
+  }, [search, id]);
   const [showInvoiceDialog, setShowInvoiceDialog] = useState(false);
   const [invoiceDescription, setInvoiceDescription] = useState("");
   const [invoiceAmount, setInvoiceAmount] = useState("");
@@ -206,17 +215,28 @@ export default function CustomerDetail() {
   });
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    toast({
-      title: "Photo uploading",
-      description: "Saving photos to the customer profile…",
-    });
+    const files = Array.from(e.currentTarget.files || []);
+    e.currentTarget.value = "";
+    if (!files.length || photoLock.current) return;
+    if (files.some(file => !file.type.startsWith("image/") || file.size === 0)) {
+      toast({title:"Choose photo files",description:"Select image files with photo content.",variant:"destructive"});
+      return;
+    }
+    photoLock.current = true;
+    setSavingPhotos(true);
+    let saved = 0;
     try {
-      for (const file of Array.from(files)) await addPhoto(id || "", file);
-      toast({title:"Photos saved",description:"Use Scan Equipment Nameplate in Properties & Equipment for reviewed AI readings."});
-    } catch(error:any) { toast({title:"Photo upload failed",description:error.message,variant:"destructive"}); }
-    if (fileInputRef.current) fileInputRef.current.value = "";
+      for (const file of files) { await addPhoto(id || "", file); saved++; }
+      setActiveTab("photos");
+      setPhotoDialog(false);
+      toast({title:"Photos saved",description:saved + " photo(s) saved to this customer. No AI scan was used."});
+    } catch (error:any) {
+      setActiveTab("photos");
+      toast({title:"Photo upload interrupted",description:saved + " photo(s) saved. Check Photos before retrying the remaining files. " + error.message,variant:"destructive"});
+    } finally {
+      photoLock.current = false;
+      setSavingPhotos(false);
+    }
   };
 
   if (!customer) {
@@ -288,6 +308,9 @@ export default function CustomerDetail() {
             </div>
             <div className="flex flex-wrap gap-2">
               <CustomerEditor key={customer.id} customer={customer} />
+              <Button size="sm" variant="outline" onClick={() => setPhotoDialog(true)} disabled={savingPhotos} data-testid="button-customer-add-photos">
+                <Camera size={14} className="mr-1.5" /> {savingPhotos ? "Saving photos…" : "Add Photos"}
+              </Button>
               <Link href={`/quotes/new-house?customer=${encodeURIComponent(customer.id)}`}><Button size="sm" variant="outline">New House Quote</Button></Link>
               <DeleteRecord kind="customer" record={customer} destination="/customers" />
               <Button
@@ -319,7 +342,19 @@ export default function CustomerDetail() {
         </CardContent>
       </Card>
 
-      <Tabs key={search} defaultValue={new URLSearchParams(search).get("tab") === "activity" ? "activity" : new URLSearchParams(search).get("tab") === "properties" ? "properties" : "overview"}>
+      <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handlePhotoUpload} className="hidden" data-testid="input-photo-upload" />
+      <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handlePhotoUpload} className="hidden" data-testid="input-customer-camera" />
+      <Dialog open={photoDialog} onOpenChange={open => { if (!savingPhotos) setPhotoDialog(open); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Add customer photos</DialogTitle><DialogDescription>Save equipment, before-and-after, or job-site photos to {customer.name}. These photos are saved without AI analysis.</DialogDescription></DialogHeader>
+          <div className="flex flex-wrap gap-3">
+            <Button disabled={savingPhotos} onClick={() => cameraInputRef.current?.click()}><Camera size={16} className="mr-2" /> Take Photo</Button>
+            <Button disabled={savingPhotos} variant="outline" onClick={() => fileInputRef.current?.click()}><Upload size={16} className="mr-2" /> Choose Photos</Button>
+          </div>
+          {savingPhotos && <p role="status">Saving photos… Please keep this page open.</p>}
+        </DialogContent>
+      </Dialog>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="properties">Properties & Equipment</TabsTrigger>
@@ -716,21 +751,14 @@ export default function CustomerDetail() {
               Photos for {customer.name}
             </h3>
             <div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={handlePhotoUpload}
-                className="hidden"
-                data-testid="input-photo-upload"
-              />
+
               <Button
                 size="sm"
-                onClick={() => fileInputRef.current?.click()}
+                disabled={savingPhotos}
+                onClick={() => setPhotoDialog(true)}
                 data-testid="button-upload-photo"
               >
-                <Camera size={14} className="mr-1.5" /> Upload Photos
+                <Camera size={14} className="mr-1.5" /> Add Photos
               </Button>
             </div>
           </div>
@@ -783,9 +811,10 @@ export default function CustomerDetail() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => fileInputRef.current?.click()}
+                  disabled={savingPhotos}
+                onClick={() => setPhotoDialog(true)}
                 >
-                  <Upload size={14} className="mr-1.5" /> Upload First Photo
+                  <Upload size={14} className="mr-1.5" /> Add First Photo
                 </Button>
               </CardContent>
             </Card>
