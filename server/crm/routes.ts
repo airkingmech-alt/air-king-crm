@@ -16,7 +16,7 @@ import type { Express, Request, Response } from "express";
 import Stripe from "stripe";
 import twilio from "twilio";
 import { Resend } from "resend";
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   db,
@@ -117,6 +117,53 @@ async function authorizedLeadSource(req: Request, source: string) {
 }
 
 export function registerCrm(app: Express) {
+  // Only analyzed inbound calls create leads. The leads_source_dedupe index
+  // makes concurrent deliveries and Retell retries safe.
+  app.post("/api/webhooks/retell", wrap(async (req, res) => {
+    const key = process.env.RETELL_WEBHOOK_KEY;
+    const agent = process.env.RETELL_AGENT_ID;
+    const company = process.env.SENT_DM_COMPANY_ID;
+    if (!key || !agent || !company) return res.sendStatus(503);
+    const parts = /^v=(\d{13}),d=([a-f0-9]{64})$/i.exec(req.get("x-retell-signature") || "");
+    if (!parts || !Buffer.isBuffer(req.rawBody) || Math.abs(Date.now() - Number(parts[1])) > 300000)
+      return res.sendStatus(401);
+    const mac = createHmac("sha256", key).update(req.rawBody).update(parts[1]).digest();
+    if (!timingSafeEqual(mac, Buffer.from(parts[2], "hex"))) return res.sendStatus(401);
+
+    const call = req.body?.call;
+    if (req.body?.event !== "call_analyzed" || call?.agent_id !== agent ||
+        call.call_type !== "phone_call" || call.direction !== "inbound" ||
+        call.call_status !== "ended") return res.sendStatus(204);
+    if (typeof call.call_id !== "string" || !/^call_[\w-]{1,180}$/.test(call.call_id))
+      return res.sendStatus(400);
+    const fields = call.call_analysis?.custom_analysis_data || {};
+    const clean = (value: unknown, limit = 240) =>
+      typeof value === "string" && !/^(unknown|null|n\/a|not provided)$/i.test(value.trim())
+        ? value.trim().slice(0, limit) : "";
+    const callback = (value: unknown) => {
+      const digits = clean(value, 40).replace(/\D/g, "");
+      return /^1?\d{10}$/.test(digits) ? digits.slice(-10) : "";
+    };
+    const number = callback(fields.callback_number) || callback(call.from_number);
+    const urgent = fields.is_emergency === true || clean(fields.is_emergency).toLowerCase() === "true";
+    const issue = clean(fields.issue_description, 1400);
+    const timing = clean(fields.preferred_timing);
+    const summary = clean(call.call_analysis?.call_summary, 2900);
+    if (!number && !issue && !clean(fields.caller_name) && !clean(fields.service_address))
+      return res.sendStatus(204);
+    const inserted = await db().from("leads").insert({
+      company_id: company, source: "phone", source_ref: "retell:" + call.call_id, status: "new",
+      name: clean(fields.caller_name, 160) || "Ava phone inquiry",
+      phone: number || null, address: clean(fields.service_address) || null,
+      service_type: urgent ? "URGENT - Ava service call" : "Ava service call",
+      message: [urgent ? "URGENT - review immediately" : "", issue,
+        timing && "Requested timing: " + timing, summary || "Review call in Retell."].filter(Boolean).join("\n"),
+      metadata: { provider: "retell", call_id: call.call_id, is_emergency: urgent, preferred_timing: timing },
+    });
+    if (inserted.error && inserted.error.code !== "23505") return res.sendStatus(503);
+    return res.sendStatus(204);
+  }));
+
   registerQuoteAddOnLibrary(app);
   registerTextMessages(app);
   registerAcceptedQuotes(app);
