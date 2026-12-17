@@ -144,18 +144,21 @@ export function registerCrm(app: Express) {
       const digits = clean(value, 40).replace(/\D/g, "");
       return /^1?\d{10}$/.test(digits) ? digits.slice(-10) : "";
     };
+    const rawEmail = typeof fields.caller_email === "string" ? fields.caller_email.trim() : "";
+    const email = rawEmail.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(rawEmail)
+      ? rawEmail : null;
     const number = callback(fields.callback_number) || callback(call.from_number);
     const urgent = fields.is_emergency === true || clean(fields.is_emergency).toLowerCase() === "true";
     if (!urgent && fields.resolved_without_callback === true) return res.sendStatus(204);
     const issue = clean(fields.issue_description, 1400);
     const timing = clean(fields.preferred_timing);
     const summary = clean(call.call_analysis?.call_summary, 2900);
-    if (!number && !issue && !clean(fields.caller_name) && !clean(fields.service_address))
+    if (!number && !email && !issue && !clean(fields.caller_name) && !clean(fields.service_address))
       return res.sendStatus(204);
     const inserted = await db().from("leads").insert({
       company_id: company, source: "phone", source_ref: "retell:" + call.call_id, status: "new",
       name: clean(fields.caller_name, 160) || "Luci phone inquiry",
-      phone: number || null, address: clean(fields.service_address) || null,
+      email, phone: number || null, address: clean(fields.service_address) || null,
       service_type: urgent ? "URGENT - Luci service call" : "Luci service call",
       message: [urgent ? "URGENT - review immediately" : "", issue,
         timing && "Requested timing: " + timing, summary || "Review call in Retell."].filter(Boolean).join("\n"),
