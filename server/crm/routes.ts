@@ -9,7 +9,7 @@ import { registerCustomerImport } from "./customer-import";
 import { directCheckoutReady, invoiceFeeBps } from "./card-fee";
 import { registerCardCheckout, reconcileDirectPayments, settleDirectPayment } from "./card-checkout";
 import { surchargeReady, surchargeEnabled, surchargeCheckoutOptions, verifiedSurcharge, SURCHARGE_API_VERSION, type SurchargeSession } from "./surcharge";
-import { smsProvider, sentConfigured, sentReadiness, authenticateSentWebhook, sentStatus, sentFailureReason, sentOptOut } from "./sentdm";
+import { sendSentSms, smsProvider, sentConfigured, sentReadiness, authenticateSentWebhook, sentStatus, sentFailureReason, sentOptOut } from "./sentdm";
 import { updateVersioned } from "../../shared/versioned-save";
 import { saveCallback, saveSentCallback, processCallbacks } from "./callbacks";
 import type { Express, Request, Response } from "express";
@@ -151,6 +151,8 @@ export function registerCrm(app: Express) {
     const urgent = fields.is_emergency === true || clean(fields.is_emergency).toLowerCase() === "true";
     if (!urgent && fields.resolved_without_callback === true) return res.sendStatus(204);
     const issue = clean(fields.issue_description, 1400);
+    const priority = /^PRIORITY WARRANTY\b/i.test(issue) ? "PRIORITY - Warranty"
+      : /^PRIORITY ESTIMATE\b/i.test(issue) ? "PRIORITY - Replacement estimate" : "";
     const timing = clean(fields.preferred_timing);
     const summary = clean(call.call_analysis?.call_summary, 2900);
     if (!number && !email && !issue && !clean(fields.caller_name) && !clean(fields.service_address))
@@ -159,12 +161,39 @@ export function registerCrm(app: Express) {
       company_id: company, source: "phone", source_ref: "retell:" + call.call_id, status: "new",
       name: clean(fields.caller_name, 160) || "Luci phone inquiry",
       email, phone: number || null, address: clean(fields.service_address) || null,
-      service_type: urgent ? "URGENT - Luci service call" : "Luci service call",
+      service_type: urgent ? "URGENT - Luci service call" : priority || "Luci service call",
       message: [urgent ? "URGENT - review immediately" : "", issue,
         timing && "Requested timing: " + timing, summary || "Review call in Retell."].filter(Boolean).join("\n"),
       metadata: { provider: "retell", call_id: call.call_id, is_emergency: urgent, preferred_timing: timing },
     });
     if (inserted.error && inserted.error.code !== "23505") return res.sendStatus(503);
+    // Only new, authenticated urgent calls can notify the configured owners.
+    // No caller data, transcript, or caller-supplied destination enters the SMS.
+    if (!inserted.error && urgent && process.env.LUCI_ALERT_PHONES) {
+      const recipients = [...new Set(process.env.LUCI_ALERT_PHONES.split(",").map(n => n.trim()))];
+      if (recipients.length !== 2 || !recipients.every(n => /^\+1[2-9]\d{9}$/.test(n))) {
+        console.error("Luci owner alert configuration invalid");
+      } else {
+        await Promise.all(recipients.map(async (recipient, index) => {
+          try {
+            const blocked = await result(db().from("sms_phone_suppressions").select("phone")
+              .eq("company_id", company).eq("phone", recipient).maybeSingle());
+            if (blocked) {
+              console.warn("Luci owner alert suppressed", index);
+              return;
+            }
+            const id = createHmac("sha256", key).update("luci:" + call.call_id + ":" + recipient).digest("hex");
+            await sendSentSms({
+              id, company_id: company, recipient, category: "transactional",
+              body: "Air King: Luci flagged an urgent call. Open the CRM Leads Inbox now and coordinate the callback. Reply STOP to stop texts.",
+            });
+            console.info("Luci owner alert accepted", index);
+          } catch {
+            console.error("Luci owner alert could not be confirmed", index);
+          }
+        }));
+      }
+    }
     return res.sendStatus(204);
   }));
 
