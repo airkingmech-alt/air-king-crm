@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/lib/supabase";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { crm } from "@/lib/crm-api";
 import { canAccess } from "../../../../shared/access";
 import { useState } from "react";
@@ -24,6 +25,7 @@ import {
   Megaphone,
   Package,
   Inbox,
+  PhoneIncoming,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -115,6 +117,64 @@ export function AirKingLogo({ className }: { className?: string }) {
           MECHANICAL SERVICES
         </span>
       </div>
+    </div>
+  );
+}
+
+type LuciNotice = { id: string; created_at: string; service_type: string | null };
+
+function LuciAlerts() {
+  const { profile } = useAuth();
+  if (!profile || !canAccess(profile, "leads")) return null;
+  const scope = profile.company_id + ":" + profile.id;
+  return <LuciInbox key={scope} scope={scope} company={profile.company_id} />;
+}
+
+function LuciInbox({scope, company}: {scope: string; company: string}) {
+  const client = useQueryClient();
+  const storageKey = "airking:luci:read:" + scope;
+  const [seen, setSeen] = useState<string[]>(() => {
+    try {
+      const ids = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      return Array.isArray(ids) ? ids.slice(0, 100) : [];
+    } catch { return []; }
+  });
+  const {data = []} = useQuery<LuciNotice[]>({
+    queryKey: ["luci-alerts", scope],
+    refetchInterval: 20000,
+    refetchOnWindowFocus: "always",
+    staleTime: 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("leads")
+        .select("id,created_at,service_type").eq("company_id", company)
+        .eq("status","new").eq("source","phone").like("source_ref","retell:%")
+        .gte("created_at", new Date(Date.now() - 86400000).toISOString())
+        .order("created_at", {ascending:false}).limit(100);
+      if (error) throw error;
+      return (data || []) as LuciNotice[];
+    },
+  });
+  const fresh = data.filter(row => !seen.includes(row.id));
+  if (!fresh.length) return null;
+  const urgent = fresh.some(row => row.service_type?.startsWith("URGENT"));
+  const dismiss = () => {
+    const ids = data.map(row => row.id);
+    setSeen(ids);
+    try { localStorage.setItem(storageKey, JSON.stringify(ids)); } catch { /* session only */ }
+  };
+  return (
+    <div role={urgent ? "alert" : "status"} className={cn(
+      "flex shrink-0 items-center gap-2 px-4 py-2 text-sm text-white",
+      urgent ? "bg-red-800" : "bg-sky-900"
+    )}>
+      <PhoneIncoming size={17} aria-hidden="true" />
+      <Link href="/leads" className="flex-1 hover:underline" onClick={() => {
+        void client.invalidateQueries({queryKey:["leads",company]});
+      }}>
+        <strong>{urgent ? "Urgent · " : ""}{fresh.length === 1 ? "A call came in" : fresh.length + " calls came in"}</strong>
+        {" · Luci · View leads"}
+      </Link>
+      <button aria-label="Dismiss call alerts on this device" className="p-2" onClick={dismiss}><X size={16}/></button>
     </div>
   );
 }
@@ -276,6 +336,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        <LuciAlerts />
         {/* Page content */}
         <main className="flex-1 overflow-y-auto">{children}</main>
         <AddressAttributionFooter />
