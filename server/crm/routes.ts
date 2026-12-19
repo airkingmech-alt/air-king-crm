@@ -149,6 +149,78 @@ export function registerCrm(app: Express) {
       ? rawEmail : null;
     const number = callback(fields.callback_number) || callback(call.from_number);
     const urgent = fields.is_emergency === true || clean(fields.is_emergency).toLowerCase() === "true";
+    // Personal calls, including calls about HVAC, stay out of the shared Leads inbox.
+    // Use only caller turns for relationship clues. The greeting mentions both options.
+    const turns: string[] = Array.isArray(call.transcript_object)
+      ? call.transcript_object.filter((t: Row) => t?.role === "user" && typeof t.content === "string")
+          .map((t: Row) => t.content)
+      : [];
+    if (!turns.length && typeof call.transcript === "string") {
+      for (const line of call.transcript.split(/\r?\n/)) {
+        const match = /^(?:user|caller):\s*(.+)/i.exec(line.trim());
+        if (match) turns.push(match[1]);
+      }
+    }
+    const callerWords = turns.join(" ").replace(/[’‘]/g, "'").toLowerCase();
+    const agentTurns: string[] = Array.isArray(call.transcript_object)
+      ? call.transcript_object.filter((t: Row) => t?.role === "agent" && typeof t.content === "string")
+          .map((t: Row) => t.content)
+      : [];
+    if (!agentTurns.length && typeof call.transcript === "string") {
+      for (const line of call.transcript.split(/\r?\n/)) {
+        const match = /^(?:agent|assistant):\s*(.+)/i.exec(line.trim());
+        if (match) agentTurns.push(match[1]);
+      }
+    }
+    const privateReply = /\bcolton(?: is|'s) (?:currently )?out of town\b|\b(?:he|colton)(?: will|'ll) call you back as soon as he can\b/i.test(agentTurns.join(" ").replace(/[’‘]/g,"'"));
+    const route = clean(fields.call_route, 50).toLowerCase().replace(/[\s-]+/g,"_");
+    const relationship = /\b(?:colton(?: nichols)?'s|(?:i'm|i am|this is|it's) his)\s+(?:(?:old|close|good|best|family|longtime|personal)\s+)?(?:friend|family|buddy|relative|brother|sister|wife|husband|spouse|mom|dad|mother|father|son|daughter|cousin|uncle|aunt|grandma|grandpa|niece|nephew|fianc[eé]e?)\b|\b(?:friend|buddy|relative|family member) (?:of|with) colton\b|\bcolton(?: is|'s) my (?:friend|brother|son|husband|dad|cousin|uncle)\b/i;
+    const personalWords = turns.some(t => /^(?:(?:yes|yeah|hi|hey|it's|it is|just|i'm|a|um|uh|i am|calling)[\s,.!]+){0,5}(?:personal(?:ly| call)?|family(?: member)?|friend)(?:[.!?,\s]*$|[,!.]\s+)/i.test(t.trim().replace(/[’‘]/g,"'"))) ||
+      /\b(?:calling (?:him )?personally|personal (?:call|matter|message) for colton|(?:reach|talk to|speak to) colton personally)\b/.test(callerWords);
+    const personal = privateReply || route.startsWith("personal") || route === "family" || route === "friend" ||
+      personalWords || relationship.test(callerWords) ||
+      /\b(?:colton(?: nichols)?['’]s? (?:a )?(?:close |good |old )?friend|(?:i am|i'm|this is) (?:a |an |one of )?(?:good |old |close )?(?:friend|buddy|relative) of (?:his|colton)|(?:i'm|i am|we're|we are) (?:his |a )?family(?: member)?)\b/.test(callerWords);
+    if (personal || route === "unclear") {
+      // No lead and no team-visible activity for a personal call, even if SMS fails.
+      // A caller may leave a callback number, but cannot select an alert destination.
+      if (!personal && !urgent) return res.sendStatus(204);
+      const owners = (process.env.LUCI_ALERT_PHONES || "").split(",").map(n => n.trim());
+      const colton = process.env.LUCI_COLTON_MOBILE || "";
+      const mike = process.env.LUCI_MIKE_MOBILE || "";
+      if (![colton, mike].every(n => /^\+1[2-9]\d{9}$/.test(n) && owners.includes(n)) || colton === mike) {
+        console.error("Luci private callback destinations unavailable");
+        return res.sendStatus(503);
+      }
+      const name = clean(fields.caller_name, 55).replace(/[^\p{L}\p{M} '’-]/gu, "").trim() || "Caller";
+      const dial = number ? number.slice(0,3) + "-" + number.slice(3,6) + "-" + number.slice(6) : "number unavailable";
+      const heating = route === "personal_heating" ||
+        (personal && /\b(?:send|pass|give) (?:that|this|your (?:information|details)|these details) (?:along )?to mike for a heating callback\b/i.test(agentTurns.join(" ")));
+      const address = clean(fields.service_address, 110).replace(/[^\p{L}\d #,.'’-]/gu, "").replace(/\s+/g," ");
+      const title = heating ? "Heating callback for Mike" : personal ? "Personal callback for Colton" : "Urgent call to review";
+      const notice = (urgent ? "Urgent. " : "") + title + ": " + name + ", " + dial;
+      const texts = [{ to: colton, body: notice }];
+      if (heating) texts.push({ to: mike, body: notice + (address ? ". Location: " + address : "") });
+      else if (!personal && urgent) texts.push({to: mike, body: notice});
+      const sent = await Promise.all(texts.map(async ({to, body}) => {
+        try {
+          const blocked = await result(db().from("sms_phone_suppressions").select("phone")
+            .eq("company_id", company).eq("phone", to).maybeSingle());
+          if (blocked) {
+            console.warn("Luci private callback SMS suppressed");
+            return true;
+          }
+          // Stable provider key for each owner across duplicate webhooks and retries.
+          const id = createHmac("sha256", key).update("personal:" + call.call_id + ":" + to).digest("hex");
+          await sendSentSms({ id, company_id: company, recipient: to, category: "transactional",
+            body: "Air King - " + body + ". See Retell call history. Reply STOP to stop texts." });
+          return true;
+        } catch {
+          console.error("Luci private callback SMS unconfirmed");
+          return false;
+        }
+      }));
+      return res.sendStatus(sent.every(Boolean) ? 204 : 503);
+    }
     if (!urgent && fields.resolved_without_callback === true) return res.sendStatus(204);
     const issue = clean(fields.issue_description, 1400);
     const priority = /^PRIORITY WARRANTY\b/i.test(issue) ? "PRIORITY - Warranty"
