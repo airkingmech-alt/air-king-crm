@@ -1,5 +1,4 @@
 import { timingSafeEqual } from "node:crypto";
-import {createHmac as dashboardMetaHmac, createHash as dashboardMetaHash} from 'node:crypto';
 import type { Express } from "express";
 import { caller,db,result } from "./core";
 import { receiptsThisMonth } from "../../shared/dashboard";
@@ -16,122 +15,8 @@ export function registerReports(app:Express){
 }
 
 
-class DashboardPageError extends Error {}
-async function dashboardFacebook(month:string) {
-  const token=process.env.META_PAGE_ACCESS_TOKEN?.trim();
-  const secret=process.env.META_APP_SECRET?.trim();
-  if(!token) throw new Error("A Facebook Page connection is required.");
-  if(!/^20\d\d-(0[1-9]|1[012])$/.test(month)) throw new Error("Choose a valid month.");
-  const proof=secret?dashboardMetaHmac('sha256',secret).update(token).digest('hex'):'';
-  const deadline=AbortSignal.timeout(12500);
-  const warnings:string[]=[];
-  const localDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
-  const clean=(x:unknown,n:number)=>typeof x==='string'&&!x.includes(token)&&(!secret||!x.includes(secret))&&(!proof||!x.includes(proof))?x.trim().slice(0,n):'';
-  let pageError='Facebook did not return a Page. Check the CRM Page connection.';
-  async function graph(path:string, params:Record<string,string>) {
-    const url=new URL('https://graph.facebook.com/v27.0/'+path);
-    for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
-    if(proof)url.searchParams.set('appsecret_proof',proof);
-    try{
-      const resp=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:deadline});
-      const out:any=await resp.json();
-      if (!resp.ok||out.error) {
-        const code=Number(out?.error?.code)||resp.status;
-        const subcode=Number(out?.error?.error_subcode)||0;
-        pageError=(code===190?'Renew the Facebook Page token.':code===10||code===200||code===100?'Check the Page identity and pages_read_engagement permission.':'Facebook could not verify the Page.')+' Meta code '+code+(subcode?' / '+subcode:'')+'.';
-        return null;
-      }
-      return out&&!out.error?out:null;
-    }catch{return null}
-  }
-  // A Business system user token can read its assigned Page even though
-  // /me identifies the system user. Limit lookups to the configured Page.
-  const assigned='108032565086510';
-  let me=await graph(assigned,{fields:'id,name'});
-  if(!me||me.id!==assigned)me=await graph('me',{fields:'id,name,category'});
-  if(!me)throw new DashboardPageError(pageError);
-  const page=clean(me?.name,130);
-  if(!me||!page||!/^\d+$/.test(me.id)||
-     (me.id!=='108032565086510'&&!(me.category&&/\bair[\s-]*king\s+mechanical\b/i.test(page))))
-    throw new DashboardPageError('Confirm that the authorized Page is Air King Mechanical Services.');
-  const [year,num]=month.split('-').map(Number);
-  // Find local midnight independently on both sides of any DST transition.
-  function midnight(index:number){
-    const utc=Date.UTC(year,index,1);
-    const target=new Date(utc).toISOString().slice(0,10);
-    return (utc+(localDay.format(utc+5*3600000)===target?5:6)*3600000)/1000;
-  }
-  const since=midnight(num-1),until=midnight(num);
-  const windowParams={since:String(since),until:String(until)};
-  async function readEdge<T extends {id:string,date:string}>(edge:string,fields:string,convert:(raw:any,date:string)=>T|null):Promise<T[]|null>{
-    const rows=new Map<string,T>();
-    let after='';
-    for(let i=0;i<4;i++){
-      const args={...windowParams,fields,limit:'100',...(after?{after}:{})};
-      const result=await graph(me.id+'/'+edge,args);
-      if(!Array.isArray(result?.data)){
-        if(!i)return null;
-        warnings.push('Facebook returned only part of the '+(edge==='ratings'?'recommendations.':'post history.'));
-        break;
-      }
-      for(const r of result.data){
-        const stamp=Date.parse(r?.created_time);
-        if(!Number.isFinite(stamp)||stamp<since*1000||stamp>=until*1000)continue;
-        const value=convert(r,localDay.format(stamp));
-        if(value)rows.set(value.id,value);
-      }
-      if(!result.paging?.next)break;
-      const next=result.paging?.cursors?.after;
-      if(!next||next===after||i===3){
-        warnings.push('Facebook '+(edge==='ratings'?'recommendations':'posts')+' may be incomplete for this month.');
-        break;
-      }
-      after=next;
-    }
-    return Array.from(rows.values()).sort((a,b)=>b.date.localeCompare(a.date));
-  }
-  async function insight(metric:string):Promise<number|null>{
-    const resp=await graph(me.id+'/insights',{metric,period:'day',...windowParams});
-    const values=Array.isArray(resp?.data)?resp.data.find((r:any)=>r?.name===metric)?.values:null;
-    if(!Array.isArray(values))return null;
-    const byDay=new Map<string,number>();
-    for(const point of values){
-      if(typeof point?.value!=='number'||!Number.isFinite(point.value))continue;
-      const end=Date.parse(point.end_time);
-      if(!Number.isFinite(end))continue;
-      // Daily insights end at the next reporting boundary. Use the interval's midpoint.
-      const date=localDay.format(end-12*3600000);
-      if(date.startsWith(month))byDay.set(date,point.value);
-    }
-    return byDay.size?[...byDay.values()].reduce((sum,v)=>sum+v,0):null;
-  }
-  const [posts,reviews,views,engagements,visits]=await Promise.all([
-    readEdge('published_posts','id,created_time,message,permalink_url',(r,date)=>{
-      const id=clean(r.id,90);
-      if(!/^\d+(?:_\d+)?$/.test(id))return null;
-      const link=clean(r.permalink_url,1500);
-      const url=/^https:\/\/(?:[a-z0-9-]+\.)*facebook\.com\//i.test(link)?link.split(/[?#]/)[0]:'';
-      return {id,date,title:clean(r.message,2000)||'Facebook post',url};
-    }),
-    readEdge('ratings','created_time,review_text,recommendation_type,rating,reviewer,open_graph_story',(r,date)=>{
-      const name=clean(r.reviewer?.name,120)||'Facebook customer';
-      const body=clean(r.review_text,5000);
-      const recommendation=clean(r.recommendation_type,20);
-      const rating=Number.isInteger(r.rating)&&r.rating>=1&&r.rating<=5?r.rating:null;
-      const story=clean(r.open_graph_story?.id,90);
-      const id=/^\d+(?:_\d+)?$/.test(story)?story:dashboardMetaHash('sha256').update(JSON.stringify([me.id,r.created_time,name])).digest('hex').slice(0,24);
-      return {id,name,body,rating,recommendation,date};
-    }),
-    insight('page_media_view'),insight('page_post_engagements'),insight('page_views_total')
-  ]);
-  if(posts===null)warnings.push('Facebook published posts unavailable. Check pages_read_engagement.');
-  if(reviews===null)warnings.push('Facebook recommendations unavailable. Check pages_read_user_content and your Page role.');
-  if([views,engagements,visits].includes(null))warnings.push('Some Page insights are unavailable. Check read_insights, Page eligibility, and reporting delays.');
-  return {page,posts,metrics:{views,engagements,visits},reviews,warnings};
-}
-
-// Owner-only dashboard bridge. This token grants read access only to the two
-// fixed projections below. It cannot be used with CRM user or worker methods.
+// Owner-only dashboard bridge. This token grants read access only to the CRM
+// projection below. It cannot be used with CRM user or worker methods.
 function registerDashboardRead(app:Express) {
   app.get('/api/reports/marketing-dashboard',async(req,res)=>{
     res.set('Cache-Control','private, no-store');
@@ -142,11 +27,9 @@ function registerDashboardRead(app:Express) {
       res.status(401).json({error:'Report access required.'});
       return;
     }
-    if (req.query.source==='facebook') {
-      const month=String(req.query.month||'');
-      if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)){res.status(400).json({error:'Month required.'});return}
-      try {res.json(await dashboardFacebook(month))}
-      catch(err) {res.status(502).json({error:err instanceof DashboardPageError?err.message:'Check the Facebook Page token and its Page permissions.'})}
+    // Never use the app's messaging and lead-management credentials for reports.
+    if(req.query.source==='facebook'){
+      res.status(409).json({error:'Facebook requires a separate read-only Page token. The CRM’s shared token is disabled for marketing reports.'});
       return;
     }
     if(req.query.source!=='crm'){res.status(400).json({error:'Choose a report.'});return}
