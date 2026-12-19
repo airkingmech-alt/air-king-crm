@@ -1,3 +1,4 @@
+import { useReviewAccess } from "@/lib/review-access";
 import { supabase } from "@/lib/supabase";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { crm } from "@/lib/crm-api";
@@ -6,6 +7,7 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard,
+  LockKeyhole,
   Users,
   FileText,
   BookOpen,
@@ -48,6 +50,7 @@ const navItems: {
   permission?: string;
 }[] = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/air-king-review", label: "Air King Review", icon: LockKeyhole, ownerOnly: true },
   { path: "/customers", label: "Customers", icon: Users, permission: "customers" },
   { path: "/leads", label: "Leads", icon: Inbox, permission: "leads" },
   { path: "/quotes", label: "Quotes", icon: FileText, permission: "quotes" },
@@ -183,6 +186,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [location] = useLocation();
   const { profile, signOut } = useAuth();
 
+  const review = useReviewAccess();
   const canReadReplies = ["communications", "customers", "quotes", "invoices", "schedule"].every(feature => canAccess(profile, feature));
   const {data: replies = []} = useQuery({
     queryKey: ["sms-replies", profile?.company_id], queryFn: () => crm("crm/replies"),
@@ -214,7 +218,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
         {navItems
-          .filter((item) => (item.path !== "/text-messages" || canReadReplies) && (!item.ownerOnly || profile?.role === "owner") && (profile?.role === "owner" || !item.permission || profile?.permissions?.[item.permission] !== false))
+          .filter((item) => (item.path !== "/air-king-review" || review.allowed) && (item.path !== "/text-messages" || canReadReplies) && (!item.ownerOnly || profile?.role === "owner") && (profile?.role === "owner" || !item.permission || profile?.permissions?.[item.permission] !== false))
           .map((item) => {
             const Icon = item.icon;
             const active =

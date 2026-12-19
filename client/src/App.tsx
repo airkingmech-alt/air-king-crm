@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { useReviewAccess } from "@/lib/review-access";
 import TextMessages from "@/pages/text-messages";
 import CustomerDocument, { Unsubscribe } from "@/pages/customer-document";
 import { Automations, Templates, Integrations, Replies } from "@/pages/communications";
@@ -32,6 +34,13 @@ import Inventory from "@/pages/inventory";
 import Leads from "@/pages/leads";
 import NotFound from "@/pages/not-found";
 
+const PersonalReview = lazy(() => import("@/pages/personal-review"));
+function PrivateRoute() {
+  const access = useReviewAccess();
+  if (!access.allowed) return <div className="p-6" role="status">{access.pending ? "Checking access…" : "Private page unavailable."}</div>;
+  return <Suspense fallback={<p className="p-6">Loading review…</p>}><PersonalReview account={access.account} key={access.account} /></Suspense>;
+}
+
 function InternalRouter() {
   const { profile } = useAuth();
   const can = (key: string) => canAccess(profile, key);
@@ -39,6 +48,7 @@ function InternalRouter() {
     <AppShell>
       <Switch>
         <Route path="/" component={Dashboard} />
+        <Route path="/air-king-review"><PrivateRoute /></Route>
         <Route path="/customers">{can("customers") ? <Customers /> : <AccessDenied />}</Route>
         <Route path="/leads">{can("leads") ? <Leads /> : <AccessDenied />}</Route>
         <Route path="/customers/:id">{can("customers") ? <CustomerDetail /> : <AccessDenied />}</Route>
