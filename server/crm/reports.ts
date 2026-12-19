@@ -16,6 +16,7 @@ export function registerReports(app:Express){
 }
 
 
+class DashboardPageError extends Error {}
 async function dashboardFacebook(month:string) {
   const token=process.env.META_PAGE_ACCESS_TOKEN?.trim();
   const secret=process.env.META_APP_SECRET?.trim();
@@ -26,22 +27,33 @@ async function dashboardFacebook(month:string) {
   const warnings:string[]=[];
   const localDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
   const clean=(x:unknown,n:number)=>typeof x==='string'&&!x.includes(token)&&(!secret||!x.includes(secret))&&(!proof||!x.includes(proof))?x.trim().slice(0,n):'';
+  let pageError='Facebook did not return a Page. Check the CRM Page connection.';
   async function graph(path:string, params:Record<string,string>) {
     const url=new URL('https://graph.facebook.com/v27.0/'+path);
     for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
     if(proof)url.searchParams.set('appsecret_proof',proof);
     try{
       const resp=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:deadline});
-      if(!resp.ok)return null;
       const out:any=await resp.json();
+      if (!resp.ok||out.error) {
+        const code=Number(out?.error?.code)||resp.status;
+        const subcode=Number(out?.error?.error_subcode)||0;
+        pageError=(code===190?'Renew the Facebook Page token.':code===10||code===200||code===100?'Check the Page identity and pages_read_engagement permission.':'Facebook could not verify the Page.')+' Meta code '+code+(subcode?' / '+subcode:'')+'.';
+        return null;
+      }
       return out&&!out.error?out:null;
     }catch{return null}
   }
-  const me=await graph('me',{fields:'id,name,category'});
+  // A Business system user token can read its assigned Page even though
+  // /me identifies the system user. Limit lookups to the configured Page.
+  const assigned='108032565086510';
+  let me=await graph(assigned,{fields:'id,name'});
+  if(!me||me.id!==assigned)me=await graph('me',{fields:'id,name,category'});
+  if(!me)throw new DashboardPageError(pageError);
   const page=clean(me?.name,130);
   if(!me||!page||!/^\d+$/.test(me.id)||
      (me.id!=='108032565086510'&&!(me.category&&/\bair[\s-]*king\s+mechanical\b/i.test(page))))
-    throw new Error('Unable to verify the Air King Facebook Page. Check the Page token and permissions.');
+    throw new DashboardPageError('Confirm that the authorized Page is Air King Mechanical Services.');
   const [year,num]=month.split('-').map(Number);
   // Find local midnight independently on both sides of any DST transition.
   function midnight(index:number){
@@ -134,7 +146,7 @@ function registerDashboardRead(app:Express) {
       const month=String(req.query.month||'');
       if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)){res.status(400).json({error:'Month required.'});return}
       try {res.json(await dashboardFacebook(month))}
-      catch {res.status(502).json({error:'Check the Facebook Page token and its Page permissions.'})}
+      catch(err) {res.status(502).json({error:err instanceof DashboardPageError?err.message:'Check the Facebook Page token and its Page permissions.'})}
       return;
     }
     if(req.query.source!=='crm'){res.status(400).json({error:'Choose a report.'});return}
