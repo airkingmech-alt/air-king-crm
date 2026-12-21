@@ -106,8 +106,8 @@ export function invoiceEditForm(invoice: Invoice): InvoiceEditForm {
   return { customerName: invoice.customerName, billingAddress: invoice.billingAddress ?? "", projectName: invoice.projectName || "", constructionStage: invoice.constructionStage || "", dueDate: invoice.dueDate,
     items: (invoice.items || []).map(item => ({ description: item.description, amount: String(item.amount) })) };
 }
-export function invoiceEditChanges(invoice: Invoice, form: InvoiceEditForm, scopeLocked: boolean) {
-  if (invoiceIsSettled(invoice)) throw new Error("Paid, partly paid, and void invoices retain their original billing history.");
+export function invoiceEditChanges(invoice: Invoice, form: InvoiceEditForm, scopeLocked: boolean, ownerRevision = false) {
+  if (invoice.status === "Void" || (!ownerRevision && invoiceIsSettled(invoice))) throw new Error("Paid, partly paid, and void invoices retain their original billing history.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.dueDate) || !Number.isFinite(Date.parse(form.dueDate)) || new Date(form.dueDate).toISOString().slice(0, 10) !== form.dueDate || form.dueDate < "1900-01-01" || form.dueDate > "2200-12-31")
     throw new Error("Enter a valid due date.");
   if (!["", "Rough-in", "Finish"].includes(form.constructionStage)) throw new Error("Choose a valid construction stage.");
@@ -122,6 +122,7 @@ export function invoiceEditChanges(invoice: Invoice, form: InvoiceEditForm, scop
     const items = form.items.map(item => ({ description: required(item.description, "Item description", 2000), amount: editMoney(item.amount, "Item amount") }));
     const cents = items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
     if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 10000000000) throw new Error("Invoice total must be greater than zero and no more than $100,000,000.");
+    if (ownerRevision && cents < Math.round(invoice.paidAmount * 100)) throw new Error("Total cannot be lower than payments received. Record an authorized refund first.");
     Object.assign(changes, { customerName: required(form.customerName, "Customer name", 300), items, amount: cents / 100 });
   }
   return Object.fromEntries(Object.entries(changes).filter(([key, value]) => JSON.stringify(value ?? "") !== JSON.stringify((invoice as any)[key] ?? "")));
@@ -133,5 +134,26 @@ export async function persistDocumentEdit(kind: "quote" | "invoice", original: Q
   const { data, error } = await rpc("crm_edit_document", { p_kind: kind, p_id: original.id, p_previous: original, p_changes: changes });
   if (error) throw new Error(error.message);
   if (!data || data.id !== original.id) throw new Error("The save was not confirmed. Refresh before trying again.");
+  return data;
+}
+
+export function invoiceEquipmentLine(equipment: string, model: string, serial: string): InvoiceEditForm["items"][number] {
+  const fields = [
+    required(equipment, "Equipment name", 100),
+    required(model, "Model number", 100),
+    required(serial, "Serial number", 100),
+  ];
+  if (fields.some(field => /[\r\n]/.test(field))) throw new Error("Enter each equipment detail on a single line.");
+  return { description: `${fields[0]} | Model: ${fields[1]} | Serial: ${fields[2]}`, amount: "0" };
+}
+
+export async function persistInvoiceRevision(original: Invoice, changes: Record<string, unknown>, reason: string,
+  rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: { message: string } | null }>) {
+  const { data, error } = await rpc("crm_revise_invoice", {
+    p_id: original.id, p_previous: original, p_changes: changes,
+    p_reason: required(reason, "Reason for revision", 500),
+  });
+  if (error) throw new Error(error.message);
+  if (!data || data.id !== original.id) throw new Error("The revision was not confirmed. Refresh before trying again.");
   return data;
 }

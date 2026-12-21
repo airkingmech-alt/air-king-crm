@@ -81,6 +81,8 @@ before(async () => {
   await pg.exec(await readFile("supabase/migrations/20261027215028_four_quote_options.sql", "utf8"));
   const library = (await readdir("supabase/migrations")).find(name => name.endsWith("_editable_quote_addon_library.sql"))!;
   await pg.exec(await readFile("supabase/migrations/" + library, "utf8"));
+  await pg.exec(await readFile("supabase/migrations/20261204032300_invoice_billing_address.sql", "utf8"));
+  await pg.exec(await readFile("supabase/migrations/20261208000100_owner_invoice_revisions.sql", "utf8"));
   afterUpgrade = (await pg.query("select 'quote' kind,to_jsonb(q) row from quotes q union all select 'invoice',to_jsonb(i) from invoices i")).rows;
 });
 after(() => pg.close());
@@ -503,4 +505,64 @@ test("the library table does not grant direct access to browser roles", async ()
   await asRole("service_role", "insert into quote_addon_libraries(company_id,version,items) values('airking',$1,$2) on conflict do nothing", [version, JSON.stringify([customAddOn])]);
   const rows = await asRole("service_role", "select items from quote_addon_libraries where company_id='airking'");
   assert.deepEqual(rows[0].items, [customAddOn]);
+});
+
+async function revise(previous: Data, changes: Data, reason = "Corrected as-installed work", role = "authenticated") {
+  return (await asRole(role, "select crm_revise_invoice($1,$2,$3,$4) saved",
+    [previous.id, JSON.stringify(previous), JSON.stringify(changes), reason]))[0].saved;
+}
+
+test("owner can revise a quote-linked partially paid invoice and append as-installed details without altering the accepted quote or check", async () => {
+  const accepted = await insert("quotes", quote({ id: "accepted", status: "Won" }));
+  const initial = (await asRole("service_role", "select crm_invoice_accepted_quote('airking',$1,'accepted') saved", [employee]))[0].saved;
+  await recordPayment(initial.id, 5000);
+  const previous = await stored("invoice", initial.id);
+  const ledger = (await pg.query("select * from payments where invoice_id=$1", [initial.id])).rows;
+  const items = [{ description: "As-installed HVAC scope", amount: 50.81 },
+    { description: "Outdoor AC | Model: EXAMPLE | Serial: TEST123", amount: 0 }];
+  await pg.exec("update profiles set role='owner'");
+  await assert.rejects(edit("invoice", previous, { amount: 50.81, items }), /locked/);
+  const saved = await revise(previous, { amount: 50.81, items, billingAddress: "Test address" });
+  assert.equal(saved.amount, 50.81);
+  assert.equal(saved.paidAmount, 50);
+  assert.equal(saved.status, "Partial");
+  assert.deepEqual(saved.items, items);
+  assert.deepEqual(saved.quoteAcceptance, previous.quoteAcceptance);
+  assert.deepEqual(await stored("quote", "accepted"), accepted);
+  assert.deepEqual((await pg.query("select * from payments where invoice_id=$1", [initial.id])).rows, ledger);
+  assert.deepEqual(saved.editHistory[0].before, previous);
+  assert.equal(saved.editHistory[0].reason, "Corrected as-installed work");
+  assert.equal(saved.editHistory[0].editedBy, employee);
+  assert.equal(publicFields("invoice", saved).editHistory, undefined);
+  assert.deepEqual(publicFields("invoice", saved).items, items);
+  assert.deepEqual((await pg.query("select * from crm_private.invoice_revision_permits")).rows, []);
+  await assert.rejects(revise(previous, { customerName: "Old snapshot" }), /changed/i);
+  const paid = await revise(saved, { amount: 50, items: [{ description: "Final scope", amount: 50 }, items[1]] });
+  assert.equal(paid.status, "Paid");
+  const withEquipment = await revise(paid, { items: [...paid.items, { description: "Furnace | Model: TEST | Serial: ABC123", amount: 0 }] });
+  assert.equal(withEquipment.status, "Paid");
+  assert.equal(withEquipment.editHistory.length, 3);
+});
+
+test("owner revision refuses non-owners, foreign and void invoices, forged fields, invalid totals, checkout and stale payment snapshots", async () => {
+  const previous = await stored("invoice", "i");
+  await assert.rejects(revise(previous, { customerName: "Not owner" }), /only the owner/i);
+  await assert.rejects(revise(previous, { customerName: "Anonymous" }, "Reason", "anon"), /permission denied/i);
+  await pg.exec("update profiles set role='owner'");
+  const other = await insert("invoices", invoice({ id: "other" }), "another-company");
+  const voided = await insert("invoices", invoice({ id: "void", status: "Void" }));
+  for (const old of [other, voided]) await assert.rejects(revise(old, { customerName: "Invalid" }), /unavailable|void/i);
+  for (const key of ["paidAmount", "quoteAcceptance", "quoteId", "customerId", "status", "editHistory"]) {
+    await assert.rejects(revise(previous, { [key]: "bad" }), /only invoice content/i);
+  }
+  await assert.rejects(revise(previous, { amount: 0.01 }, ""), /reason/i);
+  await reserve();
+  await assert.rejects(revise(previous, { dueDate: "2027-01-01" }), /payment is in progress/i);
+  await pg.exec("update checkout_attempts set state='cancelled'");
+  await recordPayment();
+  await assert.rejects(revise(previous, { customerName: "Old" }), /changed/i);
+  const partlyPaid = await stored("invoice", "i");
+  await assert.rejects(revise(partlyPaid, { items: [{ description: "Too low", amount: 49.99 }], amount: 49.99 }), /lower than payments/i);
+  await assert.rejects(revise(partlyPaid, { items: [{ description: "Wrong sum", amount: 55 }], amount: 50 }), /must equal/i);
+  assert.deepEqual(await stored("invoice", "i"), partlyPaid);
 });
