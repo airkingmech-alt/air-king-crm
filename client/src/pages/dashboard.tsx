@@ -1,4 +1,6 @@
 import { documentNumber } from "../../../shared/document-number";
+import { closedLeadStatuses, type ArchiveableLead } from "../../../shared/lead-archive";
+import { useLeadArchive } from "@/hooks/use-lead-archive";
 import { guardSave } from "@/lib/confirmed-save";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/auth-context";
@@ -21,6 +23,7 @@ import {
   RefreshCw,
   Package,
   ShoppingCart,
+  Archive,
 } from "lucide-react";
 import {
   Card,
@@ -39,12 +42,13 @@ import { useToast } from "@/hooks/use-toast";
 
 export default function Dashboard() {
   const { toast } = useToast();
+  const archive=useLeadArchive();
   const { quotes, workOrders, invoices, memberships, updateWorkOrder } = useData();
   const {profile}=useAuth();
   const can=(feature:string)=>canAccess(profile,feature);
   const leadsQuery=useQuery({queryKey:["dashboard-leads",profile?.id,profile?.company_id],enabled:can("leads"),refetchInterval:30000,queryFn:async()=>{
-    const {data,error,count}=await supabase.from("leads").select("id,name,status,source,city",{count:"exact"}).eq("company_id",profile!.company_id).not("status","in","(won,lost,spam)").order("created_at",{ascending:false}).order("id").limit(5);
-    if(error)throw error;return {items:(data || []) as {id:string;name:string;status:string;source:string;city:string|null}[],count:count || 0};
+    const {data,error,count}=await supabase.from("leads").select("id,name,status,source,city,company_id,updated_at,archived_at",{count:"exact"}).eq("company_id",profile!.company_id).is("archived_at",null).not("status","in",`(${closedLeadStatuses.join(",")})`).order("created_at",{ascending:false}).order("id").limit(5);
+    if(error)throw error;return {items:(data || []) as (ArchiveableLead & {name:string;status:string;source:string;city:string|null})[],count:count || 0};
   }});
   const reportsAllowed=canAccess(profile,"reports") && canAccess(profile,"invoices");
   const receipts=useQuery({queryKey:["receipt-summary",profile?.id],queryFn:()=>crm("crm/reports/receipts"),enabled:reportsAllowed,refetchInterval:30000});
@@ -329,6 +333,7 @@ export default function Dashboard() {
                 <Badge variant="outline" className="text-[10px]">
                   {lead.status}
                 </Badge>
+                <Button size="sm" variant="ghost" className="shrink-0" title="Archive lead" aria-label={`Archive ${lead.name}`} disabled={archive.isPending} onClick={()=>archive.mutate({lead,archived:true})}><Archive size={16} className="mr-1"/><span>Archive</span></Button>
               </div>
             ))}
           </CardContent>
