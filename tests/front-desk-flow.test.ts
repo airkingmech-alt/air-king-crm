@@ -44,6 +44,7 @@ async function load(mode) {
   };
   const listeners = {};
   const document = {
+    referrer:mode==="embed"?"https://airkingmechs.com/":mode==="untrusted"?"https://somewhere.invalid/":"",
     getElementById: id => nodes[id], createElement: element, addEventListener() {},
     querySelectorAll: selector => ({
       '[data-service]': services, '[data-period]': periods,
@@ -51,10 +52,11 @@ async function load(mode) {
     })[selector] || [],
     set cookie(value) { writes.push('cookie'); }
   };
-  const location = { search: mode === 'owner' ? '?preview=owner' : '', origin: 'https://test.invalid' };
+  const location = { search: mode === 'owner' ? '?preview=owner' : ['embed','untrusted'].includes(mode)?'?embed=contact':'', origin: 'https://test.invalid' };
   const parent = {
     postMessage(message, target) {
       messages.push({ type: message.type, keys: Object.keys(message), target });
+      if(message.type==='airking:service-note')return;
       // A reply from a different site must not replace the demo schedule.
       const data = { type: 'front-desk:availability', slots: [] };
       listeners.message({ source: parent, origin: 'https://wrong.invalid', data });
@@ -67,7 +69,7 @@ async function load(mode) {
     navigator: { sendBeacon() { writes.push('beacon'); } },
     AIR_KING_REVIEW: mode === 'offline' ? { slots, today: '2027-01-01', asOf: 'January 1' } : undefined,
     matchMedia: () => ({ matches: false }), Option: class {}, crypto: { randomUUID: () => 'test-ticket' },
-    URLSearchParams, AbortSignal, setTimeout, clearTimeout, parseRequest,
+    URL, URLSearchParams, AbortSignal, setTimeout, clearTimeout, parseRequest,
     addEventListener(type, fn) { listeners[type] = fn; },
     removeEventListener(type) { delete listeners[type]; },
     async fetch(url, init = {}) {
@@ -142,13 +144,58 @@ for (const mode of ['offline', 'owner']) {
   });
 }
 
-test('public disabled mode only checks availability and shows the phone fallback', async () => {
+test('public mode assists with a callback, keeping the calendar and submissions disabled', async () => {
   const { nodes: n, requests, messages, writes } = await load('public');
-  assert.equal(n.flow.hidden, true);
+  assert.equal(n.flow.hidden, false);
+  assert.equal(n.steps.hidden, true);
+  assert.equal(n.serviceHelp.hidden, false);
+  await n.pricing.onclick();
+  assert.match(n.reply.textContent,/99 dollars/);
+  await n.timing.onclick();
+  assert.match(n.reply.textContent,/call to confirm/);
+  await n.coverage.onclick();
+  assert.match(n.reply.textContent,/town/);
+  const type = async text => {
+    n.prompt.value=text;
+    await n.text.onsubmit({preventDefault(){}});
+  };
+  await type('Kearney');
+  assert.match(n.reply.textContent,/serve Kearney/);
+  await type('My furnace is rattling.');
+  assert.match(n.serviceNote.value,/furnace/);
+  assert.equal(n.notePanel.hidden,false);
+  await type('Yes, confirm');
+  assert.equal(n.steps.hidden,true);
+  await type('I smell gas');
+  assert.match(n.reply.textContent,/911/);
+  assert.equal(n.serviceNote.value,'');
+  assert.equal(n.contactBlock.hidden,true);
+  await n.pricing.onclick();
   assert.equal(n.closed.hidden, false);
   assert.equal(n.example.hidden, true);
   assert.match(n.reason.textContent, /not open yet/i);
   assert.deepEqual(requests, [{ url: '/api/public/front-desk', method: 'GET', body: undefined }]);
   assert.deepEqual(messages, []);
   assert.deepEqual(writes, []);
+});
+
+test('only an intentional click inside the Air King site can transfer a service note', async()=>{
+  for(const mode of ['embed','untrusted']){
+    const {nodes:n,requests,messages,writes}=await load(mode);
+    n.prompt.value="My heater won't start";
+    await n.text.onsubmit({preventDefault(){}});
+    assert.equal(messages.length,0);
+    assert.equal(n.serviceNote.value,"My heater won't start");
+    if(mode==='embed'){
+      assert.equal(n.useNote.textContent,'Use note on service form');
+      await n.useNote.onclick();
+      assert.deepEqual(messages,[{type:'airking:service-note',keys:['type','note'],target:'https://airkingmechs.com'}]);
+    }else{
+      assert.equal(n.useNote.textContent,'Copy my note');
+      assert.equal(n.callback.hidden,false);
+    }
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].method,'GET');
+    assert.equal(writes.length,0);
+  }
 });

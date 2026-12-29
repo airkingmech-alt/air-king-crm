@@ -12,13 +12,84 @@ const errors = {
 const words = text => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const approval = /^(?:yes|yeah|yep|sure|confirm|i confirm|book (?:it|that)|go ahead|that s (?:right|correct)|sounds good|looks good)\b/;
 
+// Use a named English voice instead of the OS default. Browsers expose no
+// gender metadata, so only known female voices are selected automatically.
+const preferredVoices = [
+  /\b(ava|jenny|aria|emma|michelle|sara|jane|nancy|elizabeth|emma multilingual)\b/i,
+  /\b(samantha|allison|susan|joelle|nicky|zoe|karen|tessa|moira|serena)\b/i,
+  /^google us english\b/i,
+  /\b(female|sonia|libby|maisie|hazel|catherine|siri female)\b/i,
+  /\b(zira|victoria)\b/i
+];
+export function luciVoices(list) {
+  const ranking = v => {
+    const group = preferredVoices.findIndex(rule => rule.test(v.name));
+    if (group < 0 || !/^en[-_]/i.test(v.lang) || /\bmale\b/i.test(v.name)) return 999;
+    const localAccent = /^en[-_]us/i.test(v.lang);
+    const premium = /\b(natural|neural|premium|enhanced)\b/i.test(v.name);
+    return (localAccent ? 0 : 60) + (premium ? 0 : 12) + 3 * group;
+  };
+  return [...list].filter(v => ranking(v) < 999).sort((a,b) => ranking(a) - ranking(b));
+}
+
+const voiceList = () => luciVoices(globalThis.speechSynthesis?.getVoices?.() || []);
+let preference = '';
+function selectVoice(){
+  const list = voiceList();
+  return list.find(v => v.voiceURI === preference) || list[0];
+}
+function lineFor(text, voice){
+  const line = new SpeechSynthesisUtterance(text.replace(/\bLuci\b/g, 'Lucy'));
+  line.voice = voice;
+  line.lang = voice.lang;
+  line.rate = .98;
+  line.pitch = 1;
+  line.volume = .9;
+  return line;
+}
+
+const unavailableVoice = 'A female English voice is unavailable on this device. Luci’s replies will appear here in text.';
+export function installVoiceSelector({select, play, message, greeting}) {
+  const synth = globalThis.speechSynthesis;
+  let preview;
+  const done = () => { preview = undefined; play.textContent = 'Hear Luci'; };
+  const cancel = () => { if (preview) { done(); synth.cancel(); } };
+  const update = () => {
+    const voices = voiceList();
+    select.replaceChildren();
+    for(const v of voices){
+      const name = v.name.replace(/^Microsoft /,'').replace(/\s+Online.*$/i,'').replace(/\s+- English.*$/i,'');
+      select.add(new Option(name, v.voiceURI));
+    }
+    const current = selectVoice();
+    if(current) select.value = current.voiceURI;
+    select.hidden = voices.length < 2;
+    play.disabled = !current;
+    message.textContent = current ? '' : unavailableVoice;
+  };
+  select.onchange = () => { cancel(); preference = select.value; message.textContent = ''; };
+  play.onclick = () => {
+    if(preview){cancel();return}
+    const voice = selectVoice();
+    if(!voice || !globalThis.SpeechSynthesisUtterance){message.textContent=unavailableVoice;return}
+    const line = lineFor(greeting(),voice);
+    preview = line; play.textContent = 'Stop sample';
+    line.onend = () => { if(preview===line) done(); };
+    line.onerror = () => { if(preview===line) { done(); message.textContent='Try another voice or continue by typing.'; } };
+    try { synth.speak(line); } catch { line.onerror(); }
+  };
+  update();
+  synth?.addEventListener?.('voiceschanged',update);
+  return cancel;
+}
+
 export function createDemo(handlers) {
   const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
   const synth = globalThis.speechSynthesis;
   let active = false, ready = false, muted = false, audible = true;
   let recognition, speech, resolveStart, rejectStart;
   let retry, timeout, flush, pending = '', shortEnds = 0;
-  let lastSpeech = '', echoUntil = 0;
+  let lastSpeech = '', echoUntil = 0, voiceWait, pendingVoice;
 
   function clearInput() {
     clearTimeout(flush);
@@ -32,6 +103,9 @@ export function createDemo(handlers) {
     try { old?.abort(); } catch { /* The recognition service already stopped. */ }
   }
   function stopSpeaking(cancel = true) {
+    clearTimeout(voiceWait);
+    if (pendingVoice) synth?.removeEventListener?.('voiceschanged',pendingVoice);
+    pendingVoice = null;
     if (!speech) return;
     speech = null;
     echoUntil = Date.now() + 300;
@@ -55,15 +129,30 @@ export function createDemo(handlers) {
     stopSpeaking();
     if (!text || !audible || !synth || !globalThis.SpeechSynthesisUtterance) return;
     clearInput();
-    const line = new SpeechSynthesisUtterance(text);
-    line.lang = 'en-US';
+    const voice = selectVoice();
+    if(!voice) {
+      pendingVoice = () => { if(active && !muted && selectVoice()) say(text); };
+      synth.addEventListener?.('voiceschanged',pendingVoice);
+      voiceWait = setTimeout(() => {
+        stopSpeaking();
+        handlers.onVoiceError?.(unavailableVoice);
+      },1600);
+      return;
+    }
+    const line = lineFor(text, voice);
     lastSpeech = ' ' + words(text) + ' ';
     speech = line;
-    line.onend = line.onerror = () => {
+    line.onerror = () => {
+      if(speech === line){
+        stopSpeaking(false);
+        handlers.onVoiceError?.('I couldn’t play that voice. You can still read my replies here.');
+      }
+    };
+    line.onend = () => {
       if (speech === line) stopSpeaking(false);
     };
     handlers.onSpeaking?.(true);
-    try { synth.speak(line); } catch { stopSpeaking(false); }
+    try { synth.speak(line); } catch { line.onerror(); }
   }
 
   function listen() {
@@ -148,7 +237,7 @@ export function createDemo(handlers) {
     },
     mute(value) {
       muted = !!value;
-      if (muted) stopListening();
+      if (muted) { stopListening(); stopSpeaking(); }
       else listen();
     },
     sound(value) {

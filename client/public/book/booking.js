@@ -1,5 +1,5 @@
 import {parseRequest} from "./intent.js";
-import {createDemo} from "./demo.js";
+import {createDemo,installVoiceSelector} from "./demo.js";
 import {createLive} from "./live.js";
 
 const $=id=>document.getElementById(id);
@@ -10,7 +10,7 @@ const base="/api/public/front-desk";
 const towns=["Lathrop","Plattsburg","Cameron","Gower","Kearney","Smithville","Lawson","Polo","Braymer","Turney","Trimble","Holt"];
 const inputs=["issue","name","phone","street","city","zip","email"];
 const order=["service","issue","date","time","street","city","zip","name","phone","email"];
-const questions={service:"Do you need heating or cooling repair?",issue:"What’s happening with your system?",date:"Which day would you prefer?",time:"Which time works best?",name:"What’s your first and last name?",street:"What’s the street address, including any unit number?",city:"Which town is that in?",zip:"What’s the five-digit ZIP code?",phone:"What’s a good ten-digit phone number?",email:"Check the email address or leave it blank."};
+const questions={service:"Is it your heating or cooling that’s giving you trouble?",issue:"What’s been going on with it?",date:"What day works best for you?",time:"Which time works best?",name:"What’s your first and last name?",street:"What’s the street address, including any unit number?",city:"Which town is that in?",zip:"What’s the five-digit ZIP code?",phone:"What’s the best number to reach you?",email:"Check the email address or leave it blank."};
 const panes=["visit","details","reviewPane","result"];
 const blank=()=>Object.fromEntries(order.map(k=>[k,""]));
 let form=blank(),slots=[],period="morning",stage=0,week=0,review=null,serial=0,saving=false,working=false;
@@ -73,6 +73,104 @@ function ownerSlots(){
     parent.postMessage({type:"front-desk:read-availability"},location.origin);
   });
 }
+let callbackOnly=false,contactOrigin="",askingTown=false;
+const greeting=()=>callbackOnly
+  ?"Hi, thanks for reaching out to Air King! I’m Luci, your AI assistant. What can I help you with?"
+  :"Hi, I’m Luci, Air King’s AI assistant. Is it your heating or cooling that’s giving you trouble?";
+const cancelSample=typeof installVoiceSelector==="function"
+  ?installVoiceSelector({select:$("speaker"),play:$("listen"),message:$("speechStatus"),greeting})
+  :()=>{};
+function checkContactFrame(){
+  if(parent===window||new URLSearchParams(location.search).get("embed")!=="contact")return "";
+  try {
+    const origin=new URL(document.referrer).origin;
+    return ["https://airkingmechs.com","https://airkingmech.com","https://www.airkingmechs.com","https://www.airkingmech.com"].includes(origin)?origin:"";
+  }catch{return ""}
+}
+function clearNote(){
+  $("serviceNote").value="";$("notePanel").hidden=true;$("noteHelp").textContent="";
+}
+const noteHint=()=>contactOrigin?"You can review and edit the form before sending it.":"Copy this into “How can we help?” on the callback form. Nothing has been sent.";
+function contactMode(){
+  callbackOnly=true;live=false;contactOrigin=checkContactFrame();
+  stop();clearReview();clearNote();askingTown=false;
+  $("said").hidden=true;$("prompt").value="";
+  $("headline").textContent="Request service with Air King";
+  $("hoursHeading").textContent="Need help now?";
+  $("hoursText").textContent="Call our 24-hour line for urgent repairs. For other visits, our team will call to confirm a time.";
+  $("loading").hidden=$("steps").hidden=true;
+  $("flow").hidden=$("serviceHelp").hidden=$("closed").hidden=false;
+  $("closedTitle").textContent="Get in touch";
+  $("reason").textContent="Direct booking is not open yet. Call us or send a service request for a callback.";
+  $("retry").hidden=true;
+  $("callback").hidden=!!contactOrigin;
+  $("useNote").textContent=contactOrigin?"Use note on service form":"Copy my note";
+  $("contactBlock").append($("closed"));
+  $("reply").textContent="Hi, I’m Luci, Air King’s AI assistant. Tell me what’s happening, or ask about our service area and fees.";
+  $("voiceNote").textContent="Your browser handles speech. Leave personal details for the service request form.";
+  $("pricing").onclick=()=>input("What does a visit cost?");
+  $("coverage").onclick=()=>input("Do you serve my town?");
+  $("timing").onclick=()=>input("When can I get service?");
+  $("clearNote").onclick=()=>{clearNote();$("said").textContent="";$("said").hidden=true;say("I cleared your note. What can I help with?")};
+  $("serviceNote").oninput=()=>{$("noteHelp").textContent=noteHint()};
+  $("useNote").onclick=async()=>{
+    const note=$("serviceNote").value.trim().slice(0,650);
+    if(!note){$("noteHelp").textContent="Tell us what’s happening first.";return}
+    const check=issueAction(note);
+    if(check==="emergency"||check==="urgent"){help(note);return}
+    stop();
+    if(contactOrigin){
+      parent.postMessage({type:"airking:service-note",note},contactOrigin);
+      $("noteHelp").textContent="Check the service form before sending it.";
+      return;
+    }
+    try{
+      await navigator.clipboard.writeText(note);
+      $("noteHelp").textContent="Copied. Choose Request a callback and paste the note into the form.";
+    }catch{
+      $("serviceNote").focus();$("serviceNote").select();
+      $("noteHelp").textContent="Select Copy on your device, then paste the note into the service form.";
+    }
+  };
+}
+function help(text){
+  const request=parseRequest(text);
+  if(request.action==="end"){stop();$("reply").textContent="Thanks for reaching out to Air King. Take care!";return}
+  const danger=request.action==="emergency",urgent=request.action==="urgent";
+  $("topics").hidden=danger||urgent;
+  $("contactBlock").hidden=danger;
+  $("callback").hidden=!!contactOrigin||urgent;
+  if(danger||urgent){
+    clearNote();askingTown=false;
+    $("reason").textContent="For urgent service, please call Air King now.";
+    const line=danger?"If you’re in immediate danger or suspect a gas leak or carbon monoxide, leave the area and call 911 from a safe place.":"For urgent help, please call Air King now at 8 1 6, 5 1 9, 6 0 6 7.";
+    say(line);return;
+  }
+  $("reason").textContent="Direct booking is not open yet. Call us or send a service request for a callback.";
+  if(request.action==="cancel"){ $("clearNote").onclick();return }
+  const town=towns.find(t=>new RegExp("\\b"+t+"\\b","i").test(text));
+  const coverage=town ? "We serve "+town+". " : "";
+  if(/\b(price|pricing|cost|fee|charge|how much|rate|dollars)\b/i.test(text)){
+    say(coverage+"A standard residential heating or cooling service call is 99 dollars. Labor and parts are extra.");return;
+  }
+  if(request.issue||request.service){
+    const note=$("serviceNote");
+    note.value=text.trim().slice(0,650);
+    $("notePanel").hidden=false;$("noteHelp").textContent=noteHint();
+    askingTown=false;
+    say(coverage+"I’ve drafted a note for you. "+(contactOrigin?"Choose Use note on service form, then check the details before you send it.":"Copy your note, then choose Request a callback. Our team will call to set a time."));return;
+  }
+  if(askingTown||/\b(serve|service area|town|coverage|area|travel|cover)\b/i.test(text)||town){
+    askingTown=/\b(my town|my area|service area|where|cities|towns)\b/i.test(text)&&!town;
+    say(askingTown?"What town are you in?":town?coverage+"What’s going on with your system?":"Let’s check your address with the office. You can call us or request a callback.");return;
+  }
+  if(request.action==="manual"){say("We can help you find the right visit. Call our office or use the service form so we can go over the details with you.");return}
+  if(/\b(appointment|visit|schedule|open|available|when|today|tomorrow|time|hours?|book|next|week|morning|afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(text)){
+    say("Send your preferred time with your service request. Our team will call to confirm what’s open. For urgent help, please call us now.");return;
+  }
+  say("What’s going on with your heating or cooling? I can also answer questions about our service area and visit fee.");
+}
+
 async function init(){
   $("loading").hidden=false;$("closed").hidden=true;$("preview").hidden=!preview;$("example").hidden=!preview;
   if(offline){$("backToCRM").hidden=true;$("previewNote").textContent="Calendar snapshot · "+offline.asOf+" · No customer, booking or message will be created."}
@@ -80,10 +178,11 @@ async function init(){
     if(preview)slots=offline?offline.slots:await ownerSlots();
     else{
       const result=await api();
-      if(!result.enabled){blocked("Call Air King or request a callback for service. Direct scheduling is not open yet.");$("retry").hidden=true;return}
+      if(!result.enabled){contactMode();return}
       slots=result.slots;live=!!result.live;
     }
     if(!Array.isArray(slots)||!slots.length){blocked("No online times are open in the next three weeks. Call us so we can help.");return}
+    $("soundCheck").hidden=live;
     if(live)$("voiceNote").textContent="Luci is an AI assistant. Voice uses OpenAI. You can also use the form.";
     $("loading").hidden=$("closed").hidden=true;$("flow").hidden=false;reset();
   }catch(e){blocked(e.message,"Calendar unavailable")}
@@ -105,7 +204,7 @@ function reset(){
 }
 function show(n){
   stage=n;notice();
-  $("voicebuttons").hidden=n===3;$("text").hidden=n===3||!!(voice&&live);
+  $("soundCheck").hidden=!!voice||live||n===3;$("voicebuttons").hidden=n===3;$("text").hidden=n===3||!!(voice&&live);
   panes.forEach((p,i)=>$(p).hidden=i!==n);
   $("progress").hidden=n===3;
   [...$("progress").children].forEach((item,i)=>{item.className=i===n?"active":i<n?"past":"";item.setAttribute("aria-current",i===n?"step":"false")});
@@ -168,7 +267,7 @@ function check(firstOnly=false){
   return false;
 }
 function reviewText(f){
-  return f.service+" for "+f.name+". You reported "+f.issue+". Service address is "+f.street+", "+f.city+", Missouri "+f.zip+". "+stamp(f.date)+" at "+clock(f.time)+" Central. Your phone is "+formatted(f.phone)+". The service call is 99 dollars plus labor and parts. Shall I confirm this appointment?";
+  return "Let’s double-check that. "+f.service+" for "+f.name+", on "+stamp(f.date)+" at "+clock(f.time)+" Central. The address is "+f.street+", "+f.city+", Missouri, "+f.zip.split("").join(" ")+". Your number is "+f.phone.slice(0,3).split("").join(" ")+", "+f.phone.slice(3,6).split("").join(" ")+", "+f.phone.slice(6).split("").join(" ")+". You mentioned "+f.issue+". The visit is 99 dollars, plus labor and parts. "+(preview?"Should I finish this practice booking?":"Would you like me to confirm that visit?");
 }
 async function prepare(signal){
   if(saving||stage===3||working)return {status:"busy"};
@@ -246,6 +345,7 @@ async function accept(raw,viaLive=false,signal){
 async function input(text){
   if(!text.trim()||saving||stage===3)return;
   touch();$("said").hidden=false;$("said").textContent=text;
+  if(callbackOnly)return help(text);
   const request=parseRequest(text,{today:today(),date:form.date,times:times(form.date,period),field:fieldOverride||needed(),reviewing:!!review});
   fieldOverride="";
   if(review&&request.action!=="confirm"&&!Object.keys(request).length){
@@ -255,9 +355,10 @@ async function input(text){
 }
 function touch(){
   clearTimeout(idle);
-  if(voice)idle=setTimeout(()=>{stop();say("Voice ended after two minutes of inactivity.")},120000);
+  if(voice)idle=setTimeout(()=>{stop();say("Voice chat ended after two quiet minutes. You can start again whenever you’re ready.")},120000);
 }
 function stop(){
+  cancelSample();$("soundCheck").hidden=live||stage===3;
   const last=voice;voice=null;clearTimeout(idle);
   $("wave").classList.remove("active");$("status").textContent="Voice assistant";
   $("start").hidden=false;$("mute").hidden=$("stop").hidden=true;$("text").hidden=stage===3;
@@ -290,14 +391,16 @@ async function tool(name,args,signal){
 }
 async function start(){
   if(voice||stage===3)return;
+  cancelSample();$("soundCheck").hidden=true;
   $("start").hidden=true;$("stop").hidden=false;$("status").textContent="Connecting…";
   const handlers={
     onReady(){
       if(v!==voice)return;
       $("mute").hidden=false;$("wave").classList.add("active");
       $("status").textContent="Listening";$("text").hidden=live;
-      if(!live)say(review?reviewText(review.details):"Hi, I’m Luci, Air King’s virtual assistant. "+(questions[needed()]||"Let’s review the visit."));
+      if(!live)say(review?reviewText(review.details):callbackOnly||!form.service?greeting():"Hi, I’m Luci, Air King’s AI assistant. "+(questions[needed()]||"Let’s check the details."));
     },
+    onVoiceError(message){if(voice===v)$("speechStatus").textContent=message},
     onEnd(message){if(voice===v){stop();if(message)say(message)}},
     onText(value){if(voice===v)void input(value)},
     onSpeaking(value){if(voice===v)$("status").textContent=muted?"Muted":value?"Speaking":"Listening"},
@@ -339,6 +442,7 @@ $("change").onclick=()=>{clearReview();show(0);render();scrollForm()};
 $("edit").onclick=()=>{clearReview();show(1);render();scrollForm();if(live)voice?.context("The user has voided the earlier review to make changes.")};
 $("confirm").onclick=()=>save(review?.ticket);
 $("retry").onclick=()=>init();
+$("callback").onclick=()=>stop();
 $("resetDraft").onclick=()=>{reset();scrollForm()};
 $("newVisit").onclick=()=>{stop();init();scrollForm()};
 $("text").onsubmit=e=>{e.preventDefault();const t=$("prompt").value;$("prompt").value="";void input(t)};
