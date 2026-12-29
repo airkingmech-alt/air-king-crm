@@ -149,7 +149,7 @@ function LuciInbox({scope, company}: {scope: string; company: string}) {
     staleTime: 0,
     queryFn: async () => {
       const { data, error } = await supabase.from("leads")
-        .select("id,created_at,service_type").eq("company_id", company)
+        .select("id,created_at,service_type").eq("company_id", company).is("archived_at",null)
         .eq("status","new").eq("source","phone").like("source_ref","retell:%")
         .gte("created_at", new Date(Date.now() - 86400000).toISOString())
         .order("created_at", {ascending:false}).limit(100);
