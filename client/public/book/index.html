@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Schedule service | Air King Mechanical Services</title>
+<link rel="stylesheet" href="./booking.css">
+</head>
+<body>
+<div id="preview" hidden><div class="frame"><strong>Owner preview</strong> <span id="previewNote">Booking is off. No appointments or messages will be created.</span><a id="backToCRM" href="/#/schedule" target="_top">Back to CRM</a></div></div>
+<header><div class="frame">
+<a href="https://airkingmechs.com/" target="_top" class="brand"><img src="./air-king-logo.jpg" alt="Air King" width="83" height="57"><span>Mechanical Services<small>Heating &amp; cooling</small></span></a>
+<a class="phone" href="tel:+18165196067"><svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-3 2q2 4 6 6l2-3 5 2v4c0 2-2 3-4 2A21 21 0 0 1 3 7Q2 3 5 3Z"/></svg>(816) 519-6067</a>
+</div></header>
+<main class="frame">
+<div class="intro">
+  <div class="eyebrow">Residential heating &amp; cooling</div>
+  <h1>Schedule a service call</h1>
+  <p>Need help right away? <a href="tel:+18165196067">Call Air King 24/7</a></p>
+</div>
+<div id="loading" role="status">Checking the schedule…</div>
+<div id="closed" class="card" hidden>
+  <h2 id="closedTitle">Request a visit</h2><p id="reason">Online scheduling is currently unavailable. Call or leave your details and we’ll get back to you.</p>
+  <div class="buttons"><a class="primary" href="tel:+18165196067">Call (816) 519-6067</a><a href="https://airkingmechs.com/contact" target="_top" class="plain" id="callback">Request a callback</a><button class="plain" id="retry">Try again</button></div>
+</div>
+<div class="grid" id="flow" hidden>
+<aside>
+  <section class="voice" aria-label="Front Desk voice assistant">
+    <div class="row"><div class="wave" id="wave" aria-hidden="true"></div><span id="status">Voice assistant</span></div>
+    <h2>Talk to Luci</h2>
+    <div id="said" hidden></div><p id="reply" aria-live="polite">Try “My furnace is making a noise in Kearney. What’s open Friday morning?”</p>
+    <div class="buttons" id="voicebuttons">
+      <button id="start"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>Start voice chat</button>
+      <button id="mute" hidden>Mute</button><button id="stop" hidden>End call</button>
+    </div>
+    <form id="text"><input type="text" id="prompt" aria-label="Type your request to Luci" placeholder="Or type your request…" autocomplete="off" maxlength="400"><button type="submit">Send</button></form>
+    <small id="voiceNote">Voice uses your browser’s speech service. You can also book with the form.</small>
+  </section>
+  <section class="policy"><div class="row"><h3>Standard service call</h3><strong>$99</strong></div><p>Labor and parts are separate. No payment is due online.</p>
+    <div class="rule"></div><h3>When we visit</h3><p>Monday–Friday, 8 AM–5 PM Central.<br>Online visits require at least 24 hours’ notice.</p>
+    <p>For maintenance, estimates or commercial service, <a href="https://airkingmechs.com/contact" target="_top">request a callback</a>.</p>
+  </section>
+</aside>
+<section id="steps" class="card">
+  <ol id="progress"><li>Visit</li><li>Your details</li><li>Review</li></ol>
+  <div id="visit">
+    <h2>What needs service?</h2>
+    <div class="pairs repair">
+      <button data-service="Heating repair"><svg viewBox="0 0 24 24"><path d="M12 22c5 0 8-3 8-8 0-3-2-6-4-7 0 2-1 3-2 4 1-4-1-7-4-9 1 5-6 8-6 13 0 4 3 7 8 7Z"/><path d="M9 21q-1-3 3-7 4 4 3 7"/></svg>Heating repair</button>
+      <button data-service="Cooling repair"><svg viewBox="0 0 24 24"><path d="M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3M3 10l4-1-1-4m12 14-1-4 4-1M3 14l4 1-1 4M18 5l-1 4 4 1"/></svg>Cooling repair</button>
+    </div>
+    <label for="issue">What’s happening?</label>
+    <textarea id="issue" rows="2" maxlength="500" placeholder="For example, the furnace runs but won’t heat."></textarea>
+    <div id="when" class="row"><h2>Pick a time</h2><span>Central time</span></div>
+    <div class="row dates"><strong id="month"></strong><div><button id="prev" aria-label="Earlier dates"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button><button id="next" aria-label="Later dates"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button></div></div>
+    <div id="days" aria-label="Available dates"></div>
+    <div class="row periods"><button data-period="morning">Morning</button><button data-period="afternoon">Afternoon</button></div>
+    <div id="slots" aria-live="polite"></div>
+    <div id="timeChoice" class="hint"></div>
+    <button id="continue" class="primary full">Continue</button>
+  </div>
+  <div id="details" hidden>
+    <h2>Where should we come?</h2>
+    <p id="picked" class="summary"></p>
+    <div class="row"><h3>Service address</h3><button class="plain" id="example" hidden>Use sample details</button></div>
+    <label for="street">Street and unit</label><input id="street" autocomplete="street-address" maxlength="140">
+    <div class="address"><div><label for="city">City in Missouri</label><select id="city"><option value="">Choose city</option></select></div><div><label for="zip">ZIP code</label><input id="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code"></div></div>
+    <p class="hint">Outside these towns? <a href="https://airkingmechs.com/contact" target="_top">Check coverage</a> with us.</p>
+    <label for="name">First and last name</label><input id="name" maxlength="90" autocomplete="name">
+    <label for="phone">Phone number</label><input id="phone" type="tel" autocomplete="tel" maxlength="24" placeholder="(816) 555-0123">
+    <label for="email">Email <span>(optional)</span></label><input id="email" type="email" maxlength="150" autocomplete="email">
+    <div style="display:none" aria-hidden="true"><input id="website" tabindex="-1" autocomplete="off"></div>
+    <div class="buttons bottom"><button class="plain" id="change">Back</button><button id="review" class="primary">Review visit</button></div>
+  </div>
+  <div id="reviewPane" hidden>
+    <h2>Check your appointment</h2><p class="hint">Nothing has been saved yet.</p>
+    <dl id="summary"></dl>
+    <p class="notice">The standard service call is $99. Labor and parts are separate. By confirming, you agree to this visit. This does not sign you up for text messages.</p>
+    <div class="buttons bottom"><button class="plain" id="edit">Edit details</button><button class="primary" id="confirm">Confirm booking</button></div>
+    <button class="plain full" id="resetDraft">Start over</button>
+  </div>
+  <div id="result" hidden><div class="check">✓</div><h2 id="resultTitle"></h2><p id="outcome"></p><dl id="receipt"></dl><button id="newVisit" class="primary full">Start again</button></div>
+  <p id="error" role="alert" hidden></p>
+</section>
+</div>
+</main>
+<footer class="frame"><span>Air King Mechanical Services LLC</span><a href="https://airkingmechs.com/privacy-policy" target="_top">Privacy policy</a></footer>
+<script type="module" src="./booking.js"></script>
+</body></html>

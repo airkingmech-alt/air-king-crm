@@ -34,6 +34,7 @@ import Inventory from "@/pages/inventory";
 import Leads from "@/pages/leads";
 import NotFound from "@/pages/not-found";
 
+const FrontDeskPreview = lazy(() => import("@/pages/front-desk-preview"));
 const PersonalReview = lazy(() => import("@/pages/personal-review"));
 function PrivateRoute() {
   const access = useReviewAccess();
@@ -85,6 +86,7 @@ function AppRouter() {
   const { profile } = useAuth();
   return (
     <Switch>
+      <Route path="/front-desk-preview">{profile?.role === "owner" ? <Suspense fallback={<p>Opening Front Desk…</p>}><FrontDeskPreview /></Suspense> : <AccessDenied />}</Route>
       <Route path="/proposals/:id">{canAccess(profile,"quotes") ? <Proposal/> : <AccessDenied/>}</Route>
       <Route path="/invoices/view/:id">{canAccess(profile,"invoices") ? <InvoiceView/> : <AccessDenied/>}</Route>
       <Route>
