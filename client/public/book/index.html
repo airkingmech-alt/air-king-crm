@@ -17,7 +17,7 @@
 <main class="frame">
 <div class="intro">
   <div class="eyebrow">Residential heating &amp; cooling</div>
-  <h1>Schedule a service call</h1>
+  <h1 id="headline">Schedule a service call</h1>
   <p>Need help right away? <a href="tel:+18165196067">Call Air King 24/7</a></p>
 </div>
 <div id="loading" role="status">Checking the schedule…</div>
@@ -31,18 +31,36 @@
     <div class="row"><div class="wave" id="wave" aria-hidden="true"></div><span id="status">Voice assistant</span></div>
     <h2>Talk to Luci</h2>
     <div id="said" hidden></div><p id="reply" aria-live="polite">Try “My furnace is making a noise in Kearney. What’s open Friday morning?”</p>
+    <div id="soundCheck"><button type="button" id="listen">Hear Luci</button><select id="speaker" aria-label="Luci’s voice on this device" hidden></select></div>
+    <div id="speechStatus" role="status"></div>
     <div class="buttons" id="voicebuttons">
       <button id="start"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>Start voice chat</button>
       <button id="mute" hidden>Mute</button><button id="stop" hidden>End call</button>
     </div>
     <form id="text"><input type="text" id="prompt" aria-label="Type your request to Luci" placeholder="Or type your request…" autocomplete="off" maxlength="400"><button type="submit">Send</button></form>
-    <small id="voiceNote">Voice uses your browser’s speech service. You can also book with the form.</small>
+    <small id="voiceNote">Luci is an AI assistant. Voice uses your browser’s speech service. You can also type.</small>
   </section>
-  <section class="policy"><div class="row"><h3>Standard service call</h3><strong>$99</strong></div><p>Labor and parts are separate. No payment is due online.</p>
-    <div class="rule"></div><h3>When we visit</h3><p>Monday–Friday, 8 AM–5 PM Central.<br>Online visits require at least 24 hours’ notice.</p>
+  <section class="policy" id="policy"><div class="row"><h3>Standard service call</h3><strong>$99</strong></div><p>Labor and parts are separate. No payment is due online.</p>
+    <div class="rule"></div><h3 id="hoursHeading">When we visit</h3><p id="hoursText">Monday–Friday, 8 AM–5 PM Central.<br>Online visits require at least 24 hours’ notice.</p>
     <p>For maintenance, estimates or commercial service, <a href="https://airkingmechs.com/contact" target="_top">request a callback</a>.</p>
   </section>
 </aside>
+<section id="serviceHelp" class="card" hidden>
+  <h2>How can we help?</h2>
+  <p>Tell Luci what’s going on, or choose a question. Our team will confirm your appointment by phone.</p>
+  <div id="topics">
+    <button type="button" id="pricing">What does a visit cost?</button>
+    <button type="button" id="timing">When can I get service?</button>
+    <button type="button" id="coverage">Do you serve my town?</button>
+  </div>
+  <div id="notePanel" hidden>
+    <label for="serviceNote">Your note for the team</label>
+    <textarea id="serviceNote" rows="3" maxlength="650" aria-describedby="noteHelp"></textarea>
+    <div><button type="button" id="useNote">Copy my note</button><button type="button" id="clearNote">Clear</button></div>
+    <p class="hint" id="noteHelp" role="status"></p>
+  </div>
+  <div id="contactBlock"></div>
+</section>
 <section id="steps" class="card">
   <ol id="progress"><li>Visit</li><li>Your details</li><li>Review</li></ol>
   <div id="visit">

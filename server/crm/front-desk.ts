@@ -131,8 +131,8 @@ function voiceConfiguration(){
     type:"function",name,description,strict:true,parameters:{type:"object",additionalProperties:false,
       properties:Object.fromEntries(fields.map(f=>[f,{type:"string"}])),required:fields}
   });
-  return {model:"gpt-live-1.2",store:false,
-    instructions:"You are Luci, Air King's AI front desk. Introduce yourself briefly. Ask one question at a time. Delegate each update to Responses and listen through interruptions. "+instructions,
+  return {model:"gpt-live-1.2",store:false,audio:{output:{voice:"gleam"}},
+    instructions:"You are Luci, Air King's AI front desk. Speak in warm, relaxed American English, like a friendly local receptionist. Start with 'Hi, thanks for calling Air King! I’m Lucy, your AI assistant. What can I help with today?' Pronounce Luci as Lucy. Keep your voice clear, conversational and at normal volume. Avoid whispers, breathiness, excessive enthusiasm and scripted sales language. Ask one short question at a time, pause to listen, and slow down a little for names, times and phone numbers. Delegate each update to Responses and listen through interruptions. "+instructions,
     input:[{type:"message",role:"user",content:[{type:"input_text",text:"Greet me and help schedule my service call."}]}],
     client:{data_channel:{allowed_client_events:["session.close","response.item.create","response.create","session.thinking.append"]}},
     delegation:{type:"responses",responses:{model:"gpt-6-luna",instructions:instructions+" Send only the fields the caller supplied. Use empty strings for unchanged fields. Times must come from check_availability.",tool_choice:"auto",parallel_tool_calls:false,
