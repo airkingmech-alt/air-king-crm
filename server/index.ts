@@ -1,3 +1,4 @@
+import { registerFrontDesk } from "./crm/front-desk";
 import { registerExpenses } from "./crm/expenses";
 import { registerLaborDescription } from "./crm/labor-description";
 import { registerAddressAutocomplete } from "./crm/address-autocomplete";
@@ -66,6 +67,7 @@ app.use((req, res, next) => {
 
 (async () => {
   registerCrm(app);
+  registerFrontDesk(app);
   registerMarketing(app);
   registerInventory(app);
   registerExpenses(app);
@@ -85,6 +87,10 @@ app.use((req, res, next) => {
     const addressRequest = _req.path.toLowerCase().replace(/\/+$/, "") === "/api/crm/customers/address-suggestions";
     const message = addressRequest ? "Address suggestions are unavailable. Enter the address manually." : err.message || "Internal Server Error";
 
+    if (_req.path.toLowerCase().startsWith("/api/public/front-desk")) {
+      if (res.headersSent) return next(err);
+      return res.status(status).json({ error: "Unable to read your request. Please try again." });
+    }
     if (addressRequest) console.error("Address suggestion request failed:", status);
     else console.error("Internal Server Error:", err);
 
