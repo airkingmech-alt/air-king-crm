@@ -111,7 +111,11 @@ try {
   assert.equal(await evaluate('window.__saved.options[1].customerPrice'),9999);
   assert.ok(await evaluate("document.body.innerText.includes('Static pressure test') && document.body.innerText.includes('Quote-specific work.')"));
   assert.ok(await evaluate("document.body.innerText.includes('Standard choice') && document.body.innerText.includes('Premium choice') && document.body.innerText.includes('$465 base total or $565 bonus total')"));
-  assert.ok(await evaluate("!document.body.innerText.includes('XC336E2S11') && !document.body.innerText.includes('XC636E2S11') && !document.body.innerText.includes('CTM36B5ADN1') && !document.body.innerText.includes('Z9ET080B12SMPS1') && document.body.innerText.includes('3-ton, 13.4 SEER2 Champion AC') && document.body.innerText.includes('97% efficient, 80,000 BTU Champion furnace')"));
+  assert.ok(await evaluate("!document.body.innerText.includes('XC336E2S11') && !document.body.innerText.includes('XC636E2S11') && !document.body.innerText.includes('CTM36B5ADN1') && !document.body.innerText.includes('Z9ET080B12SMPS1')"));
+  const tags = await evaluate("Array.from(document.querySelectorAll('.quote-equipment-tags li'), el => [el.querySelector('strong').innerText, el.querySelector('span')?.innerText])");
+  assert.ok(tags.some(([name, detail]) => name === 'Champion air conditioner' && detail === '3 tons · 13.4 SEER2'));
+  assert.ok(tags.some(([name, detail]) => name === 'Champion furnace' && detail === '97% efficient · 80,000 BTU'));
+  assert.ok(await evaluate("document.documentElement.scrollWidth<=391 && Array.from(document.querySelectorAll('.quote-equipment-tags li')).every(el => el.scrollWidth <= el.clientWidth + 1)"));
   await send('Emulation.setEmulatedMedia',{media:'print'});const pdf=await send('Page.printToPDF',{printBackground:true});await writeFile('/tmp/manual-options.pdf',Buffer.from(pdf.data,'base64'));
   console.log('PASS: empty start, add/duplicate/remove, independent equipment and prices, separate warranty selections, $350 labor allowance, confirmed rebate, price override, saved reload, mobile layout and PDF. Synthetic only.');
 

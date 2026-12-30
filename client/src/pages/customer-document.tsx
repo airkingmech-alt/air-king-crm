@@ -2,7 +2,7 @@ import { homeownerEquipmentLines, homeownerOption, homeownerText } from "@shared
 import { UnavailableQuoteOptions, unavailableQuoteOptions, optionOrder } from "@/components/unavailable-quote-options";
 import { QuoteRebates, QuoteRebateTerms } from "@/components/quote-rebates";
 import { CardCheckout } from "@/components/card-checkout";
-import { QuoteHeader, QuoteGuide, QuoteFooter, isServiceOnlyQuote, ServiceQuoteTerms } from "@/components/branded-quote";
+import { QuoteHeader, QuoteEquipmentTags, QuoteGuide, QuoteFooter, isServiceOnlyQuote, ServiceQuoteTerms } from "@/components/branded-quote";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "wouter";
@@ -127,7 +127,7 @@ export default function CustomerDocument() {
       <div className={`${data.kind === "quote" ? "quote-page max-w-5xl" : "max-w-3xl"} mx-auto p-4 sm:p-8 space-y-6`}>
         {data.kind === "quote" && <div className="flex justify-end no-print"><Button variant="outline" size="sm" onClick={() => window.print()}><Printer size={14} className="mr-2" />Print / Save PDF</Button></div>}
         <Card className={data.kind === "invoice" ? "overflow-hidden border-0 shadow-xl" : ""}>
-          <CardContent className={data.kind === "invoice" ? "p-0" : "p-6 sm:p-8 space-y-6"}>
+          <CardContent className={data.kind === "invoice" ? "p-0" : "p-3 sm:p-8 space-y-6"}>
             {data.kind === "quote" ? (
               <>
                 <QuoteHeader number={d.number} title={d.title} customerName={d.customerName} status={d.status} createdAt={d.createdAt} />
@@ -140,10 +140,10 @@ export default function CustomerDocument() {
                 {d.options.some((o: any) => homeownerEquipmentLines(o).length > 0) && (
                   <section className="rounded-xl border p-5 space-y-3">
                     <h2 className="font-semibold">Equipment Included</h2>
-                    {selectedQuoteOption ? homeownerEquipmentLines(selectedQuoteOption).map((description, index) => <p key={index} className="text-sm rounded-lg border p-3">{description}</p>) : <p className="text-sm text-muted-foreground">Choose an option below to see its equipment.</p>}
+                    {selectedQuoteOption ? <QuoteEquipmentTags option={selectedQuoteOption} /> : <p className="text-sm text-muted-foreground">Choose an option below to see its equipment.</p>}
                   </section>
                 )}
-                <div data-option-count={(d.options.length + unavailableQuoteOptions(d).length)} className={`quote-options grid grid-cols-1 ${(d.options.length + unavailableQuoteOptions(d).length) === 4 ? "md:grid-cols-2 xl:grid-cols-4" : (d.options.length + unavailableQuoteOptions(d).length) === 3 ? "md:grid-cols-3" : (d.options.length + unavailableQuoteOptions(d).length) === 2 ? "md:grid-cols-2" : ""} gap-5 pt-3`}>
+                <div data-option-count={(d.options.length + unavailableQuoteOptions(d).length)} className={`quote-options grid grid-cols-1 ${(d.options.length + unavailableQuoteOptions(d).length) === 4 ? "md:grid-cols-2 xl:grid-cols-4" : (d.options.length + unavailableQuoteOptions(d).length) === 3 ? "lg:grid-cols-3" : (d.options.length + unavailableQuoteOptions(d).length) === 2 ? "md:grid-cols-2" : ""} gap-5 pt-3`}>
                   {d.options.map((o: any) => (
                     <Card
                       key={o.tier} style={{ order: optionOrder(o.tier) }}
@@ -169,12 +169,8 @@ export default function CustomerDocument() {
                           </p>
                         </div>
                         <div className="space-y-2 text-xs">
-                          <p className="font-semibold text-muted-foreground whitespace-pre-line">
-                            {o.equipmentSummary || o.equipment}
-                          </p>
-                          <p className="font-medium text-primary">
-                            {o.efficiency}
-                          </p>
+                          <QuoteEquipmentTags option={o} />
+                          {o.efficiency && <p className="text-sm font-medium text-foreground">{o.efficiency}</p>}
                           <Separator />
                           {(o.features || []).map((f: string, i: number) => (
                             <p key={i} className="flex gap-2">

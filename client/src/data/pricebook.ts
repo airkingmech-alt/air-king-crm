@@ -10,7 +10,7 @@ export type EquipmentCategory =
   | "Heat Strip"
   | "Accessory";
 
-export type Brand = "Champion" | "Guardian";
+export type Brand = "Champion" | "Guardian" | "Grandaire";
 
 export interface PricebookItem {
   id: string;
@@ -20,6 +20,11 @@ export interface PricebookItem {
   cost: number; // internal cost (not shown to customers)
   tier?: string; // efficiency tier
   tonnage?: number;
+  inputBtuh?: number;
+  kw?: number;
+  cabinetWidth?: string;
+  reviewNote?: string;
+  supplierSku?: string;
   description: string;
 }
 
@@ -336,10 +341,12 @@ export { addOnServices, type AddOnService } from "../../../shared/quote-addons";
 
 // New selected-system drafts use exactly the selected SKUs. Legacy tiered
 // quotes retain their historical resolver until deliberately revised.
-export function getQuoteEquipment(quote: { equipmentItems?: string[]; equipmentSelectionMode?: string; options?: { tier: string; equipmentItems?: string[] }[] }, tier?: string | null): PricebookItem[] {
-  const optionIds = quote.options?.find(option => option.tier === tier)?.equipmentItems;
+export function getQuoteEquipment(quote: { equipmentItems?: string[]; equipmentSelectionMode?: string; options?: { tier: string; equipmentItems?: string[]; supplierEquipment?: PricebookItem[] }[] }, tier?: string | null): PricebookItem[] {
+  const selected = quote.options?.find(option => option.tier === tier);
+  const optionIds = selected?.equipmentItems;
+  const snapshots = selected?.supplierEquipment ?? (!tier ? quote.options?.[0]?.supplierEquipment : undefined);
   const ids = optionIds || quote.equipmentItems || [];
   if (optionIds !== undefined || quote.equipmentSelectionMode === "explicit" || !tier)
-    return ids.map(id => pricebook.find(item => item.id === id)).filter((item): item is PricebookItem => Boolean(item));
+    return ids.map(id => snapshots?.find(item => item.id === id) ?? pricebook.find(item => item.id === id)).filter((item): item is PricebookItem => Boolean(item));
   return getTieredEquipment(ids, tier as "Good" | "Better" | "Best");
 }

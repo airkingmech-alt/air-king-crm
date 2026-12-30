@@ -1,3 +1,5 @@
+import { QuoteSupplierPicker } from "@/components/quote-supplier-picker";
+import { equipmentLabel } from "@/lib/supplier-equipment";
 import { parseAddOnFields, quoteAddOnSnapshot, type QuoteAddOnFields } from "@shared/quote-addons";
 import { QuoteAddOnPicker } from "@/components/quote-addon-library";
 import { useState } from "react";
@@ -36,17 +38,21 @@ function OptionCard({ option, index, canDuplicate, onChange, onDuplicate, onRemo
   option: OptionForm; index: number; canDuplicate: boolean;
   onChange: (changes: Partial<OptionForm>) => void; onDuplicate: () => void; onRemove: () => void;
 }) {
-  const [search, setSearch] = useState("");
+  const supplier = option.supplier || "Kearney";
   const [manualOpen, setManualOpen] = useState(false);
   const [manual, setManual] = useState({ model: "", description: "", brand: "Champion", category: "Condenser", cost: "" });
   const [manualError, setManualError] = useState("");
-  const items = option.equipmentItems.map(id => pricebook.find(item => item.id === id)).filter(item => !!item);
+  const items = option.equipmentItems.map(id => option.supplierEquipment?.find(item => item.id === id) ?? pricebook.find(item => item.id === id)).filter(item => !!item);
   const offer = potentialChampionRebates(items);
   const manualItems = option.manualEquipment || [];
   const rebateAvailable = !!offer && !championRebateSummary(offer).expired && !championRebateSummary(offer).beforeWindow;
   let preview: ReturnType<typeof buildManualQuoteOption> | undefined, error = "";
   try { preview = buildManualQuoteOption(optionInput(option)); } catch (e) { error = (e as Error).message; }
-  const changeEquipment = (ids: string[]) => onChange({ equipmentItems: ids, rebateConfirmed: false });
+  const changeEquipment = (ids: string[], added?: PricebookItem) => {
+    const snapshots = (option.supplierEquipment || []).filter(row => ids.includes(row.id));
+    if (added?.brand === "Grandaire") snapshots.push(added);
+    onChange({ equipmentItems: ids, supplierEquipment: snapshots, rebateConfirmed: false });
+  };
   return <Card data-testid="manual-option" className="min-w-0">
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
       <CardTitle className="text-base">Option {index + 1}</CardTitle>
@@ -55,26 +61,28 @@ function OptionCard({ option, index, canDuplicate, onChange, onDuplicate, onRemo
         <Button type="button" size="sm" variant="outline" onClick={onRemove} aria-label={`Remove option ${index + 1}`}><Trash2 size={14} /></Button>
       </div>
     </CardHeader>
-    <CardContent className="space-y-4">
+    <CardContent className="min-w-0 space-y-4">
       <Label className="block">Option name<Input aria-label={`Option ${index + 1} name`} className="mt-1" maxLength={200} value={option.label} onChange={e => onChange({ label: e.target.value })} /></Label>
       <div className="space-y-2">
-        <Label className="block">Search equipment<Input className="mt-1" value={search} onChange={e => setSearch(e.target.value)} placeholder="Model, description, or brand" /></Label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {categories.map(category => <Label className="block" key={category}>Add {category}
-            <select aria-label={`Option ${index + 1} add ${category}`} value="" onChange={e => { if (e.target.value) changeEquipment([...option.equipmentItems, e.target.value]); }} className="mt-1 w-full min-w-0 rounded-md border bg-background p-2 text-sm">
-              <option value="">Choose {category.toLowerCase()}…</option>
-              {pricebook.filter(item => item.category === category && !option.equipmentItems.includes(item.id) && item.model !== "RG19080C20MPS1" && `${item.model} ${item.description} ${item.brand}`.toLowerCase().includes(search.toLowerCase())).map(item => <option key={item.id} value={item.id}>{item.brand} {item.model} — {fmtCurrencyExact(item.cost)}</option>)}
-            </select>
-          </Label>)}
-        </div>
+        <QuoteSupplierPicker label={`Option ${index + 1}`} supplier={supplier} ids={option.equipmentItems}
+          hasEquipment={!!(option.equipmentItems.length || manualItems.length || option.override || manualOpen)}
+          onSwitch={next => {
+            setManualOpen(false); setManualError("");
+            setManual({brand: next === "Baker" ? "Grandaire" : "Champion", model:"", category:"Condenser", description:"", cost:""});
+            onChange({supplier:next, equipmentItems:[], supplierEquipment:[], manualEquipment:[], rebateConfirmed:false,
+              override:false, customerPriceOverride:""});
+          }}
+          onAdd={item => changeEquipment([...option.equipmentItems, item.id], item)} />
         <ul className="space-y-2" aria-label={`Option ${index + 1} equipment`}>
-          {[...items, ...manualItems].map(item => <li key={item.id} className="flex items-start gap-2 rounded-md border p-2 text-sm"><div className="min-w-0 flex-1"><p className="font-medium break-words">{item.model}</p><p className="text-xs text-muted-foreground">{item.description}</p><p className="text-xs">Cost: {fmtCurrencyExact(item.cost)}</p></div><Button type="button" size="sm" variant="ghost" aria-label={`Remove ${item.model}`} onClick={() => { if (manualItems.some(manual => manual.id === item.id)) onChange({ manualEquipment: manualItems.filter(manual => manual.id !== item.id), rebateConfirmed: false }); else changeEquipment(option.equipmentItems.filter(id => id !== item.id)); }}><X size={14} /></Button></li>)}
+          {[...items, ...manualItems].map(item => <li key={item.id} className="flex items-start gap-2 rounded-md border p-2 text-sm"><div className="min-w-0 flex-1"><p className="font-medium break-words">{equipmentLabel(item)}</p>
+            {item.reviewNote && <p className="mt-1 text-xs text-amber-800">{item.reviewNote}</p>}
+            {manualItems.includes(item) && <p className="text-xs text-muted-foreground">{item.description}</p>}<p className="text-xs">Cost: {fmtCurrencyExact(item.cost)}</p></div><Button type="button" size="sm" variant="ghost" aria-label={`Remove ${item.model}`} onClick={() => { if (manualItems.some(manual => manual.id === item.id)) onChange({ manualEquipment: manualItems.filter(manual => manual.id !== item.id), rebateConfirmed: false }); else changeEquipment(option.equipmentItems.filter(id => id !== item.id)); }}><X size={14} /></Button></li>)}
         </ul>
         <Button type="button" variant="outline" size="sm" onClick={() => setManualOpen(!manualOpen)}>Enter equipment manually</Button>
         {manualOpen && <div className="space-y-3 rounded-lg border p-3">
           <p className="text-xs text-muted-foreground">Enter a supplier-confirmed model and cost. Manual equipment is saved only on this quote and requires installation review. Rebates are suggested from pricebook equipment only.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Label className="block">Brand<select className="mt-1 w-full rounded-md border bg-background p-2" value={manual.brand} onChange={e => setManual({ ...manual, brand: e.target.value })}>{["Champion", "Guardian"].map(brand => <option key={brand}>{brand}</option>)}</select></Label>
+            <Label className="block">Brand<select className="mt-1 w-full rounded-md border bg-background p-2" value={manual.brand} onChange={e => setManual({ ...manual, brand: e.target.value })}>{(supplier === "Baker" ? ["Grandaire"] : ["Champion", "Guardian"]).map(brand => <option key={brand}>{brand}</option>)}</select></Label>
             <Label className="block">Category<select className="mt-1 w-full rounded-md border bg-background p-2" value={manual.category} onChange={e => setManual({ ...manual, category: e.target.value })}>{categories.map(category => <option key={category}>{category}</option>)}</select></Label>
             <Label className="block">Model<Input className="mt-1" value={manual.model} onChange={e => setManual({ ...manual, model: e.target.value })} /></Label>
             <Label className="block">Equipment cost<Input className="mt-1" type="number" min="0.01" step="0.01" value={manual.cost} onChange={e => setManual({ ...manual, cost: e.target.value })} /></Label>
@@ -128,15 +136,15 @@ export function ManualQuoteBuilder({ customerId, jobType = "Changeout", onCancel
   const [scopeNotes, setScopeNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const updateOptions = (next: OptionForm[]) => setOptions(next.map((option, index) => ({ ...option, tier: tiers[index] })));
-  const addOption = () => updateOptions([...options, { key: Date.now(), tier: tiers[options.length], label: `Option ${options.length + 1}`, equipmentItems: [], laborCost: "1200", materialsCost: "450", partsWarranty: false, laborWarranty: false, rebateConfirmed: false, override: false, customerPriceOverride: "" }]);
+  const addOption = () => updateOptions([...options, { key: Date.now(), supplier: "Kearney", tier: tiers[options.length], label: `Option ${options.length + 1}`, equipmentItems: [], laborCost: "1200", materialsCost: "450", partsWarranty: false, laborWarranty: false, rebateConfirmed: false, override: false, customerPriceOverride: "" }]);
   let valid = options.length > 0;
   try { options.forEach(option => buildManualQuoteOption(optionInput(option))); } catch { valid = false; }
   let addOnError = "";
   try { quoteAddOnSnapshot(addOns.map(item => parseAddOnFields(item))); } catch (e) { addOnError = (e as Error).message; }
   return <div className="space-y-5" data-testid="manual-quote-builder">
-    <div className="space-y-2"><h2 className="font-semibold">Build your options</h2><p className="text-sm text-muted-foreground">Add up to four independent options. The customer chooses one; their prices are never combined.</p></div>
+    <div className="space-y-2"><h2 className="font-semibold">Build your options</h2><p className="text-sm text-muted-foreground">Add up to four independent options. Choose a supplier for each option. The customer picks one price.</p></div>
     <Label className="block">Quote title<Input className="mt-1" maxLength={2000} value={title} onChange={e => setTitle(e.target.value)} /></Label>
-    <fieldset disabled={saving} className="space-y-4">
+    <fieldset disabled={saving} className="min-w-0 space-y-4">
       {options.map((option, index) => <OptionCard key={option.key} option={option} index={index} canDuplicate={options.length < 4}
         onChange={changes => updateOptions(options.map((current, i) => i === index ? { ...current, ...changes } : current))}
         onDuplicate={() => updateOptions([...options, { ...structuredClone(option), key: Date.now(), label: `${option.label} copy`.slice(0,200), rebateConfirmed: false }])}

@@ -1,6 +1,8 @@
 /** Quote display text only. Technical selections, prices and accepted records stay intact. */
 export interface EquipmentDescription {
   brand: string; category: string; model: string; description: string; tier?: string; tonnage?: number;
+  inputBtuh?: number;
+  kw?: number;
 }
 export interface HomeownerOptionSource {
   homeownerEquipment?: string[]; equipment?: string; equipmentSummary?: string; efficiency?: string; features?: string[];
@@ -15,11 +17,18 @@ export function formatHomeownerEquipment(item: EquipmentDescription): string {
     const efficiency = item.tier?.match(/(\d+(?:\.\d+)?)%/)?.[1];
     const thousands = item.description.match(/\b(\d+(?:\.\d+)?)K\s*BTU\b/i)?.[1];
     const exact = item.description.match(/\b(\d{2,3},?\d{3})\s*BTU\b/i)?.[1];
-    const btu = thousands ? Number(thousands)*1000 : exact ? Number(exact.replaceAll(',','')) : undefined;
+    // The supplier spec sheet can list output in the description, which is not the furnace input.
+    const btu = Number.isFinite(item.inputBtuh) && item.inputBtuh! > 0 ? item.inputBtuh
+      : item.brand === 'Grandaire' ? undefined
+      : thousands ? Number(thousands)*1000 : exact ? Number(exact.replaceAll(',','')) : undefined;
     return [efficiency ? `${efficiency}% efficient` : '',btu ? `${btu.toLocaleString('en-US')} BTU ${item.brand} furnace` : `${item.brand} furnace`].filter(Boolean).join(', ');
   }
   if (['Condenser','Heat Pump','Evaporator Coil','Air Handler'].includes(item.category)) {
     return [[size,...(['Condenser','Heat Pump'].includes(item.category)&&rating?[rating]:[])].filter(Boolean).join(', '),item.brand,name].filter(Boolean).join(' ');
+  }
+  if (item.category === 'Heat Strip') {
+    const kw = item.kw ?? Number(item.description.match(/\b(\d+(?:\.\d+)?)\s*kW\b/i)?.[1]);
+    return [Number.isFinite(kw) && kw > 0 ? `${kw} kW` : '', item.brand, 'electric heat kit'].filter(Boolean).join(' ');
   }
   const descriptive = item.description.replaceAll(item.model,'').replace(/\(\s*\)/g,'').trim();
   return descriptive || `${item.brand} ${name}`;

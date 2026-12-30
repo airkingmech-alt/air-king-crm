@@ -1,3 +1,4 @@
+import { ensureSupplier, resolveEquipment, type QuoteSupplier } from './supplier-equipment';
 import { formatHomeownerEquipment } from "../../../shared/homeowner-equipment";
 import { pricebook, type PricebookItem } from '../data/pricebook';
 import type { QuoteOption } from '../data/mock-data';
@@ -10,6 +11,8 @@ export const manualOptionTiers: QuoteOption['tier'][] = ['Value', 'Good', 'Bette
 export interface ManualQuoteOptionInput {
   tier: QuoteOption['tier']; label: string; equipmentItems: string[];
   manualEquipment?: PricebookItem[];
+  supplier?: QuoteSupplier;
+  supplierEquipment?: PricebookItem[];
   laborCost: number; materialsCost: number;
   partsWarranty: boolean; laborWarranty: boolean; rebateConfirmed: boolean;
   customerPriceOverride?: number;
@@ -22,6 +25,8 @@ function money(value: number, label: string, positive = false) {
 export function manualOptionInput(option: QuoteOption): ManualQuoteOptionInput {
   if (!option.manualConfiguration) throw new Error('This option uses the previous quote workflow.');
   return { tier: option.tier, label: option.label, equipmentItems: [...(option.equipmentItems || [])], manualEquipment: structuredClone(option.manualEquipment || []),
+    ...(option.supplier ? {supplier: option.supplier} : {}),
+    ...(option.supplierEquipment?.length ? {supplierEquipment: structuredClone(option.supplierEquipment)} : {}),
     laborCost: option.laborCost ?? 0, materialsCost: option.materialsCost ?? 0,
     partsWarranty: !!option.partsWarranty, laborWarranty: !!option.laborWarranty, rebateConfirmed: !!option.rebateConfirmed,
     ...(option.customerPriceOverride !== undefined ? {customerPriceOverride:option.customerPriceOverride} : {}) };
@@ -31,18 +36,15 @@ export function buildManualQuoteOption(input: ManualQuoteOptionInput, catalog: P
   if (!input.label.trim() || input.label.trim().length > 200) throw new Error('Enter an option name of 200 characters or fewer.');
   if (![input.partsWarranty,input.laborWarranty,input.rebateConfirmed].every(v=>typeof v==='boolean')) throw new Error('Confirm the option warranty and rebate selections.');
   if (new Set(input.equipmentItems).size !== input.equipmentItems.length) throw new Error('An equipment item is listed twice in this option.');
-  const selected = input.equipmentItems.map(id => {
-    const matches = catalog.filter(i=>i.id===id);
-    if (matches.length !== 1) throw new Error('Selected equipment is missing or duplicated in the pricebook.');
-    return matches[0];
-  });
+  const { selected, supplierEquipment } = resolveEquipment(input.equipmentItems, input.supplierEquipment, catalog);
   const manual = structuredClone(input.manualEquipment || []);
   for (const item of manual) {
     item.model = item.model?.trim().toUpperCase();
-    if (!item.model?.trim() || item.model.length>200 || !item.description?.trim() || item.description.length>2000 || !['Champion','Guardian'].includes(item.brand) || !['Condenser','Furnace','Evaporator Coil','Heat Pump','Air Handler','Heat Strip','Accessory'].includes(item.category)) throw new Error('Enter a model, brand, category and description for each manual item.');
+    if (!item.model?.trim() || item.model.length>200 || !item.description?.trim() || item.description.length>2000 || !['Champion','Guardian','Grandaire'].includes(item.brand) || !['Condenser','Furnace','Evaporator Coil','Heat Pump','Air Handler','Heat Strip','Accessory'].includes(item.category)) throw new Error('Enter a model, brand, category and description for each manual item.');
     if(item.tonnage !== undefined && (!Number.isFinite(item.tonnage)||item.tonnage<=0)) throw new Error('Manual capacity must be positive.');
   }
   const items = [...selected,...manual];
+  const supplier = ensureSupplier(items, input.supplier);
   if (!items.length || items.length>100) throw new Error('Add between one and 100 equipment items to this option.');
   for(const item of items) {
     money(item.cost, `Price for ${item.model}`, true);
@@ -75,6 +77,8 @@ export function buildManualQuoteOption(input: ManualQuoteOptionInput, catalog: P
     ...(manual.length ? ['Manually entered equipment requires supplier price, model and installation review.'] : []),
   ];
   return {tier:input.tier,label:input.label.trim(),manualConfiguration:true,
+    ...(input.supplier || supplier === 'Baker' ? {supplier} : {}),
+    ...(supplierEquipment.length ? {supplierEquipment} : {}),
     equipmentItems:[...input.equipmentItems],manualEquipment:manual,homeownerEquipment:items.map(formatHomeownerEquipment),
     equipment:items.map(i=>i.model).join(' + '),equipmentSummary:items.map(formatHomeownerEquipment).join('\n'),
     efficiency:ratings.join('; ')||'Equipment efficiency to be verified',features,

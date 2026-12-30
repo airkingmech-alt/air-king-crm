@@ -1,3 +1,5 @@
+import { QuoteSupplierPicker } from "@/components/quote-supplier-picker";
+import { equipmentLabel, type QuoteSupplier } from "@/lib/supplier-equipment";
 import { customerInvoiceAddresses, INVOICE_ADDRESS_MAX } from "@shared/invoice-address";
 import { addOnFields } from "@shared/quote-addons";
 import { QuoteAddOnPicker } from "@/components/quote-addon-library";
@@ -29,31 +31,61 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="block space-y-1.5"><span className="text-sm font-medium">{label}</span>{children}</label>;
 }
 function EquipmentEditor({ option, initialIds, labor, materials, onApply }: { option: QuoteOptionForm; initialIds: string[]; labor: string; materials: string; onApply: (option: QuoteOptionForm) => void }) {
+  const current = option.supplier || "Kearney";
+  const [supplier,setSupplier] = useState<QuoteSupplier>(current);
   const [ids, setIds] = useState(option.equipmentItems ?? initialIds);
-  // A manual description explicitly clears the saved model list. Keep the
-  // temporary equipment picker in sync with that deliberate parent edit.
-  useEffect(() => { setIds(option.equipmentItems ?? initialIds); }, [JSON.stringify(option.equipmentItems), JSON.stringify(initialIds)]);
-  const [search, setSearch] = useState("");
+  const [snapshots, setSnapshots] = useState(option.supplierEquipment || []);
+  const [reset, setReset] = useState(false);
   const [error, setError] = useState("");
-  return <details className="rounded-md border p-3 text-sm">
+  const restore = () => {
+    setSupplier(current); setIds(option.equipmentItems ?? initialIds);
+    setSnapshots(option.supplierEquipment || []); setReset(false); setError("");
+  };
+  useEffect(restore, [current,JSON.stringify(option.equipmentItems),JSON.stringify(initialIds),JSON.stringify(option.supplierEquipment)]);
+  const dirty = reset || JSON.stringify(ids)!==JSON.stringify(option.equipmentItems ?? initialIds)
+    || JSON.stringify(snapshots)!==JSON.stringify(option.supplierEquipment || []);
+  const apply = () => {
+    try {
+      if (!ids.length && (reset || !option.manualEquipment?.length)) throw new Error("Choose equipment before applying.");
+      const next = { ...option, supplier, supplierEquipment: snapshots,
+        ...(reset ? { manualEquipment: [], rebateConfirmed: false, rebateOffer: undefined, customerPriceOverride: undefined } : {}) };
+      onApply(recalculateQuoteOption(next, ids, labor, materials));
+      setReset(false); setError("");
+    } catch (cause) { setError(errorMessage(cause)); }
+  };
+  return <details data-pending-equipment={dirty || undefined} className="min-w-0 rounded-md border p-3 text-sm">
     <summary className="cursor-pointer font-medium">Change equipment / recalculate price</summary>
-    <div className="mt-3 space-y-3">
-      <p className="text-xs text-muted-foreground">This uses current model costs, 9% purchase tax on equipment and materials, and a 20% margin. Confirm matching and availability after changing models. Prices change only when you apply below. Changing models requires reviewing coverage and confirming any suggested rebate again.</p>
-      <Field label={`${option.tier} equipment search`}><Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search model or description" /></Field>
-      <Field label={`${option.tier} add equipment`}><select className={selectClass} value="" onChange={event => { if (event.target.value && !ids.includes(event.target.value)) setIds([...ids, event.target.value]); }}>
-        <option value="">Choose equipment…</option>
-        {pricebook.filter(item => !search || `${item.model} ${item.description}`.toLowerCase().includes(search.toLowerCase())).map(item => <option key={item.id} value={item.id}>{item.model} · {fmtCurrencyExact(item.cost)}</option>)}
-      </select></Field>
-      {ids.map(id => <div key={id} className="flex items-center justify-between gap-2"><span className="break-words">{pricebook.find(item => item.id === id)?.model || `${id} (not in current catalog)`}</span><Button size="sm" variant="ghost" type="button" aria-label={`Remove ${id}`} onClick={() => setIds(ids.filter(item => item !== id))}><Trash2 size={14} /></Button></div>)}
+    <div className="mt-3 min-w-0 space-y-3">
+      <p className="text-xs text-muted-foreground">New selections use current costs. Existing Baker selections keep their saved cost until removed and reselected. Review equipment fit and warranty coverage when changing models.</p>
+      <QuoteSupplierPicker label={option.tier} supplier={supplier} ids={ids}
+        hasEquipment={!!(ids.length || (!reset && (option.manualEquipment?.length || option.customerPriceOverride)))}
+        onSwitch={next => { setSupplier(next); setIds([]); setSnapshots([]); setReset(true); setError(""); }}
+        onAdd={item => { setIds([...ids,item.id]); if(item.brand==="Grandaire") setSnapshots([...snapshots,item]); }} />
+      {ids.map((id,index) => {
+        const item = snapshots.find(i=>i.id===id) ?? pricebook.find(i=>i.id===id);
+        return <div key={index} className="flex items-center justify-between gap-2">
+          <div className="min-w-0 break-words">{item ? equipmentLabel(item) : "Saved model unavailable"}
+            {item?.reviewNote && <p className="text-xs text-amber-800">{item.reviewNote}</p>}
+          </div>
+          <Button size="sm" variant="ghost" type="button" aria-label={"Remove " + (item?.model || id)} onClick={()=>{
+            const remaining = ids.filter((_,i)=>i!==index); setIds(remaining);
+            if (!remaining.includes(id)) setSnapshots(snapshots.filter(row=>row.id!==id));
+          }}><Trash2 size={14} /></Button>
+        </div>;
+      })}
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      <Button type="button" variant="outline" onClick={() => { try { onApply(recalculateQuoteOption(option, ids, labor, materials)); setError(""); } catch (error) { setError(errorMessage(error)); } }}>Apply equipment & recalculate {option.tier.toLowerCase()} price</Button>
+      {dirty && <p className="text-xs text-amber-800">Apply this equipment change before saving the quote.</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={apply}>Apply equipment &amp; recalculate</Button>
+        {dirty && <Button type="button" variant="ghost" onClick={restore}>Undo selection</Button>}
+      </div>
     </div>
   </details>;
 }
 
 function ManualOptionSettings({ option, savedOption, onChange }: { option: QuoteOptionForm; savedOption?: QuoteOption; onChange: (changes: Partial<QuoteOptionForm>) => void }) {
   let preview: QuoteOptionForm | undefined; let error = "";
-  const pricingKeys = ["equipmentItems", "manualEquipment", "partsWarranty", "laborWarranty", "rebateConfirmed", "customerPriceOverride"] as const;
+  const pricingKeys = ["equipmentItems", "supplier", "supplierEquipment", "manualEquipment", "partsWarranty", "laborWarranty", "rebateConfirmed", "customerPriceOverride"] as const;
   const changed = !savedOption || pricingKeys.some(key => JSON.stringify(option[key]) !== JSON.stringify(savedOption[key])) || option.manualLaborText !== String(savedOption.laborCost ?? 0) || option.manualMaterialsText !== String(savedOption.materialsCost ?? 0);
   try { preview = changed ? refreshManualOption(option) : option; } catch (cause) { error = errorMessage(cause); }
   const suggestion = potentialChampionRebates(pricebook.filter(item => option.equipmentItems?.includes(item.id)));
@@ -69,14 +101,14 @@ function ManualOptionSettings({ option, savedOption, onChange }: { option: Quote
     <label className="flex gap-2 text-sm"><input type="checkbox" checked={!!option.rebateConfirmed} disabled={!suggestion || (!option.rebateConfirmed && (rebateWindow?.expired || rebateWindow?.beforeWindow))} onChange={e => onChange({ rebateConfirmed: e.target.checked })} />Include the suggested potential rebate after my review</label>
     {!suggestion && <p className="text-xs text-muted-foreground">No potential rebate found for the selected pricebook models.</p>}
     {option.manualEquipment?.map((item, index) => <div key={item.id} className="grid gap-2 rounded border p-3 sm:grid-cols-2">
-      <Field label="Manual brand"><select className={selectClass} value={item.brand} onChange={e => onChange({ rebateConfirmed: false, manualEquipment: option.manualEquipment!.map((row, i) => i === index ? { ...row, brand: e.target.value as typeof item.brand } : row) })}><option>Champion</option><option>Guardian</option></select></Field>
+      <Field label="Manual brand"><select className={selectClass} value={item.brand} onChange={e => onChange({ rebateConfirmed: false, manualEquipment: option.manualEquipment!.map((row, i) => i === index ? { ...row, brand: e.target.value as typeof item.brand } : row) })}>{option.supplier==="Baker" ? <option>Grandaire</option> : <><option>Champion</option><option>Guardian</option></>}</select></Field>
       <Field label="Manual category"><select className={selectClass} value={item.category} onChange={e => onChange({ rebateConfirmed: false, manualEquipment: option.manualEquipment!.map((row, i) => i === index ? { ...row, category: e.target.value as typeof item.category } : row) })}>{["Condenser","Furnace","Evaporator Coil","Heat Pump","Air Handler","Heat Strip","Accessory"].map(category => <option key={category}>{category}</option>)}</select></Field>
       <Field label="Manual model"><Input value={item.model} onChange={e => onChange({ rebateConfirmed: false, manualEquipment: option.manualEquipment!.map((row, i) => i === index ? { ...row, model: e.target.value } : row) })} /></Field>
       <Field label="Manual equipment cost ($)"><Input type="number" min="0.01" step="0.01" value={item.cost} onChange={e => onChange({ rebateConfirmed: false, manualEquipment: option.manualEquipment!.map((row, i) => i === index ? { ...row, cost: Number(e.target.value) } : row) })} /></Field>
       <Field label="Manual description"><Input value={item.description} onChange={e => onChange({ rebateConfirmed: false, manualEquipment: option.manualEquipment!.map((row, i) => i === index ? { ...row, description: e.target.value } : row) })} /></Field>
       <Button type="button" variant="outline" onClick={() => onChange({ rebateConfirmed: false, manualEquipment: option.manualEquipment!.filter((_, i) => i !== index) })}>Remove manual equipment</Button>
     </div>)}
-    <Button type="button" variant="outline" onClick={() => onChange({ rebateConfirmed: false, manualEquipment: [...(option.manualEquipment || []), { id: `manual-${crypto.randomUUID()}`, brand: 'Champion', category: 'Accessory', model: '', description: '', cost: 0 }] })}>Add manual equipment</Button>
+    <Button type="button" variant="outline" onClick={() => onChange({ rebateConfirmed: false, manualEquipment: [...(option.manualEquipment || []), { id: `manual-${crypto.randomUUID()}`, brand: option.supplier==='Baker' ? 'Grandaire' : 'Champion', category: 'Accessory', model: '', description: '', cost: 0 }] })}>Add manual equipment</Button>
     <label className="flex gap-2 text-sm"><input type="checkbox" checked={option.customerPriceOverride !== undefined} onChange={e => onChange({ customerPriceOverride: e.target.checked ? Number(preview?.customerPrice || option.customerPrice) : undefined })} />Override this option’s calculated selling price</label>
     {option.customerPriceOverride !== undefined && <Field label="This option selling price ($)"><Input type="number" min="0.01" step="0.01" value={option.customerPriceOverride} onChange={e => onChange({ customerPriceOverride: Number(e.target.value) })} required /></Field>}
     {error ? <p role="alert" className="text-destructive text-sm">{error}</p> : <div className="rounded bg-muted p-3 text-sm space-y-1"><p>Internal total: {fmtCurrencyExact(preview!.totalCost)}</p><p className="font-semibold">This option selling price: {fmtCurrencyExact(Number(preview!.customerPrice))}</p><p className="text-xs">Only the customer’s selected option is charged. Rebates do not reduce this price.</p></div>}
@@ -95,6 +127,12 @@ export function QuoteEditor({ quote }: { quote: Quote }) {
   const setOption = (index: number, changes: Partial<QuoteOptionForm>) => setForm(current => ({ ...current, options: current.options.map((option, i) => i === index ? { ...option, ...changes } : option) }));
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); if (!original || pending.current) return;
+    const unapplied = event.currentTarget.querySelector<HTMLDetailsElement>("details[data-pending-equipment]");
+    if (unapplied) {
+      unapplied.open = true;
+      unapplied.scrollIntoView({block:"nearest"});
+      setError("Apply or undo pending equipment changes before saving."); return;
+    }
     pending.current = true; setSaving(true); setError("");
     try {
       const saved = await saveEdit("quote", original, quoteEditChanges(original, form));
@@ -122,10 +160,10 @@ export function QuoteEditor({ quote }: { quote: Quote }) {
             </div>}
             <p className="text-xs text-muted-foreground">Manual options keep their own labor, materials, warranty and price settings. Quoted prices stay as entered. Use each option's recalculation control to apply new labor, materials, or equipment costs.</p>
             {form.options.map((option, index) => <section key={option.tier} className="min-w-0 rounded-lg border p-4 space-y-3">
-              <div className="flex justify-between items-center gap-2"><h3 className="font-semibold">{option.manualConfiguration ? option.label : `${option.tier} option`}</h3>{form.options.length > 1 && <Button variant="ghost" size="sm" type="button" aria-label={`Remove ${option.tier} option`} onClick={() => setForm({ ...form, options: form.options.filter((_, i) => i !== index) })}><Trash2 size={14} /></Button>}</div>
+              <div className="flex justify-between items-center gap-2"><h3 className="font-semibold break-words">{option.manualConfiguration ? option.label : `${option.tier} option`}{option.supplier && <span className="ml-2 text-sm font-normal text-muted-foreground">{option.supplier}</span>}</h3>{form.options.length > 1 && <Button variant="ghost" size="sm" type="button" aria-label={`Remove ${option.tier} option`} onClick={() => setForm({ ...form, options: form.options.filter((_, i) => i !== index) })}><Trash2 size={14} /></Button>}</div>
               <div className="grid gap-3 sm:grid-cols-2"><Field label={`${option.tier} option name`}><Input value={option.label} maxLength={200} required onChange={event => setOption(index, { label: event.target.value })} /></Field>{!option.manualConfiguration && <Field label={`${option.tier} customer price ($)`}><Input inputMode="decimal" value={option.customerPrice} required onChange={event => setOption(index, { customerPrice: event.target.value })} /></Field>}</div>
               {option.manualConfiguration && <ManualOptionSettings option={option} savedOption={(original || quote).options.find(o => o.tier === option.tier)} onChange={changes => setOption(index, changes)} />}
-              {!option.manualConfiguration && <><Field label={`${option.tier} equipment description`}><Textarea value={option.equipmentSummary ?? option.equipment} rows={3} maxLength={10000} onChange={event => setOption(index, { equipment: event.target.value, equipmentSummary: event.target.value, homeownerEquipment: undefined, equipmentItems: [], rebateOffer: undefined, ...(option.equipmentItems?.length ? { featureText: "", efficiency: "Manual equipment description; verify matching and efficiency" } : {}) })} /></Field>
+              {!option.manualConfiguration && <><Field label={`${option.tier} equipment description`}><Textarea value={option.equipmentSummary ?? option.equipment} rows={3} maxLength={10000} onChange={event => setOption(index, { equipment: event.target.value, equipmentSummary: event.target.value, homeownerEquipment: undefined, equipmentItems: [], rebateOffer: undefined, supplierEquipment: undefined, ...(option.equipmentItems?.length ? { featureText: "", efficiency: "Manual equipment description; verify matching and efficiency" } : {}) })} /></Field>
               <p className="text-xs text-muted-foreground">Typing a manual equipment description clears this option’s model list and model-specific features for review. Use the equipment control below to select exact models.</p>
               <Field label={`${option.tier} efficiency / match details`}><Input value={option.efficiency} maxLength={2000} onChange={event => setOption(index, { efficiency: event.target.value })} /></Field>
               <Field label={`${option.tier} included features (one per line)`}><Textarea value={option.featureText} maxLength={10000} onChange={event => setOption(index, { featureText: event.target.value })} /></Field></>}

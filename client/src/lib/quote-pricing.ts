@@ -1,3 +1,4 @@
+import { ensureSupplier, resolveEquipment } from './supplier-equipment';
 import { formatHomeownerEquipment } from "../../../shared/homeowner-equipment";
 import { buildManualQuoteOptions, type ManualQuoteOptionInput } from "./manual-quote-options";
 import { potentialChampionRebates } from "../../../shared/champion-rebates";
@@ -31,6 +32,7 @@ export function calculateQuotePricing(equipment: number, labor: number, material
 
 export interface QuoteDraftInput {
   manualOptions?: ManualQuoteOptionInput[];
+  supplierEquipment?: PricebookItem[];
   servicePrice?: number;
   newHouseSnapshot?: import("./new-house-quote").NewHouseSnapshot;
   customerId: string;
@@ -60,11 +62,8 @@ export function buildQuoteOptions(input: QuoteDraftInput, catalog: PricebookItem
     return { options: [{ tier: "Better" as const, label: "Maintenance service", equipment: "", equipmentItems: [], equipmentSummary: "", efficiency: "", features: [input.laborDescription.trim()], equipmentCost: 0, purchaseTax: 0, totalCost: calculateQuotePricing(0, input.laborCost, 0).totalCost, customerPrice: input.servicePrice }], unavailable: [] as string[], unavailableOptions: [] as NonNullable<Quote["unavailableOptions"]> };
   }
   if (!input.equipmentItems.length) throw new Error("Select equipment or use the service-only Maintenance form.");
-  const selected = input.equipmentItems.map(id => {
-    const item = catalog.find(item => item.id === id);
-    if (!item) throw new Error("Selected equipment is missing from the pricebook. Review the quote before saving.");
-    return item;
-  });
+  const {selected, supplierEquipment} = resolveEquipment(input.equipmentItems, input.supplierEquipment, catalog);
+  const supplier = ensureSupplier(selected);
   const unavailable: string[] = [];
   const unavailableOptions: NonNullable<Quote["unavailableOptions"]> = [];
   const option = (items: PricebookItem[], tier: QuoteOption["tier"], label: string): QuoteOption => {
@@ -72,14 +71,19 @@ export function buildQuoteOptions(input: QuoteDraftInput, catalog: PricebookItem
     return {
       tier, label, rebateOffer: potentialChampionRebates(items), equipment: items.map(item => item.model).join(" + "),
       equipmentItems: items.map(item => item.id),
+      ...(supplier === 'Baker' ? {supplier, supplierEquipment} : {}),
       homeownerEquipment: items.map(formatHomeownerEquipment),
       equipmentSummary: items.map(formatHomeownerEquipment).join("\n"),
       efficiency: "Matched-system efficiency to be verified",
-      features: ["Installation as described in the scope of work", "10-year parts and labor warranty"],
+      features: supplier === 'Baker'
+        ? ["Installation as described in the scope of work", approximateEfficiencyDisclosure]
+        : ["Installation as described in the scope of work", "10-year parts and labor warranty"],
       equipmentCost: pricing.equipmentCost, purchaseTax: pricing.purchaseTax,
       totalCost: pricing.totalCost, customerPrice: pricing.customerPrice,
     };
   };
+  // The Kearney packages have no reviewed equivalents for a Baker takeoff.
+  if (supplier === 'Baker') return {options: [option(selected, "Better", "Grandaire system")], unavailable, unavailableOptions};
   const plans = planAcOptions(selected, catalog, matches);
   if (!plans) return { options: [option(selected, "Better", "Selected system")], unavailable, unavailableOptions };
   const options: QuoteOption[] = [];

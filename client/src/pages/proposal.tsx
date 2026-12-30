@@ -5,7 +5,7 @@ import { documentNumber } from "../../../shared/document-number";
 import { QuoteEditor } from "@/components/document-editors";
 import { DeleteRecord } from "@/components/delete-record";
 import { guardSave } from "@/lib/confirmed-save";
-import { QuoteHeader, QuoteGuide, QuoteFooter, isServiceOnlyQuote, ServiceQuoteTerms } from "@/components/branded-quote";
+import { QuoteHeader, QuoteEquipmentTags, QuoteGuide, QuoteFooter, isServiceOnlyQuote, ServiceQuoteTerms } from "@/components/branded-quote";
 import { DocumentActions } from "@/components/document-actions";
 import { useLocation, useParams, Link } from "wouter";
 import { useState, useEffect, useRef } from "react";
@@ -328,11 +328,11 @@ export default function Proposal() {
         {/* Display saved plain-language specifications; technical models remain internal. */}
         {quote.options.some(option => homeownerEquipmentLines(option).length > 0) && <Card className="mb-6"><CardContent className="p-5 space-y-3">
           <h2 className="text-sm font-semibold">Equipment Included</h2>
-          {billingOption ? homeownerEquipmentLines(billingOption).map((description, index) => <p key={index} className="text-sm rounded-lg border p-3">{description}</p>) : <p className="text-xs text-muted-foreground">Select an option below to see its equipment.</p>}
+          {billingOption ? <QuoteEquipmentTags option={billingOption} /> : <p className="text-xs text-muted-foreground">Select an option below to see its equipment.</p>}
         </CardContent></Card>}
 
         {/* Good/Better/Best Cards */}
-        <div data-option-count={(quote.options.length + unavailableQuoteOptions(quote).length)} className={`quote-options grid grid-cols-1 ${(quote.options.length + unavailableQuoteOptions(quote).length) === 4 ? "md:grid-cols-2 xl:grid-cols-4" : (quote.options.length + unavailableQuoteOptions(quote).length) === 3 ? "md:grid-cols-3" : (quote.options.length + unavailableQuoteOptions(quote).length) === 2 ? "md:grid-cols-2" : ""} gap-5 mb-6 pt-3`}>
+        <div data-option-count={(quote.options.length + unavailableQuoteOptions(quote).length)} className={`quote-options grid grid-cols-1 ${(quote.options.length + unavailableQuoteOptions(quote).length) === 4 ? "md:grid-cols-2 xl:grid-cols-4" : (quote.options.length + unavailableQuoteOptions(quote).length) === 3 ? "lg:grid-cols-3" : (quote.options.length + unavailableQuoteOptions(quote).length) === 2 ? "md:grid-cols-2" : ""} gap-5 mb-6 pt-3`}>
           {quote.options.map((savedOption) => {
             const option = acceptedScope?.selectedOption === savedOption.tier ? { ...savedOption, ...acceptedScope.option } : savedOption;
             const isSelected = selectedTier === option.tier;
@@ -375,12 +375,8 @@ export default function Proposal() {
                   </div>
 
                   <div className="space-y-2 mb-4">
-                    <p className="text-xs font-semibold text-muted-foreground mb-1 whitespace-pre-line">
-                      {homeowner.equipmentSummary || homeowner.equipment}
-                    </p>
-                    <p className="text-xs font-medium text-primary">
-                      {homeowner.efficiency}
-                    </p>
+                    <QuoteEquipmentTags option={homeowner} />
+                    {homeowner.efficiency && <p className="text-sm font-medium text-foreground">{homeowner.efficiency}</p>}
                     <Separator className="my-2" />
                     {homeowner.features.map((feature, i) => (
                       <div key={i} className="flex items-start gap-2">

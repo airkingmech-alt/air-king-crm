@@ -2,8 +2,30 @@
 .quote-surface { --primary: 352 75% 41%; --primary-foreground: 0 0% 100%; --ring: 352 75% 41%; }
 .quote-surface .quote-option { border-radius: 14px; box-shadow: 0 3px 12px rgb(15 23 42 / 4%); height: 100%; }
 .quote-surface .quote-option-content { display: flex; flex-direction: column; height: 100%; }
-.quote-surface .quote-option-content > button { margin-top: auto; }
+.quote-surface .quote-option-content > button { margin-top: auto; height: auto; min-height: 2.5rem; white-space: normal; padding-block: .55rem; }
+.quote-surface .quote-option { min-width: 0; overflow-wrap: anywhere; }
+.quote-surface .quote-equipment-tags {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .5rem;
+  font-size: .875rem;
+  line-height: 1.4;
+}
+.quote-surface .quote-equipment-tags li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / .55);
+  border-radius: .5rem;
+  padding: .55rem .7rem;
+  break-inside: avoid;
+}
+.quote-surface .quote-equipment-tags strong { display: block; font-weight: 600; }
+.quote-surface .quote-equipment-tags span { display: block; margin-top: .125rem; font-variant-numeric: tabular-nums; }
 .quote-surface .quote-options { align-items: stretch; }
+@media screen and (min-width: 1280px) {
+  .quote-surface .quote-page:has(.quote-options[data-option-count="4"]) { max-width: 80rem; }
+}
 .quote-surface .quote-summary { border-left: 4px solid #b7192f; }
 .quote-surface a:focus-visible, .quote-surface button:focus-visible { outline: 2px solid #b7192f; outline-offset: 3px; }
 @media print {
@@ -13,5 +35,9 @@
   .quote-surface .quote-header, .quote-surface .quote-option, .quote-surface .quote-summary, .quote-surface .quote-footer { break-inside: avoid; box-shadow: none !important; }
   .quote-surface .quote-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .quote-surface .quote-options[data-option-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quote-surface .quote-options[data-option-count="1"] { grid-template-columns: 1fr; }
+  .quote-surface .quote-options[data-option-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quote-surface .quote-equipment-tags { font-size: 10pt; gap: .25rem; }
+  .quote-surface .quote-equipment-tags li { padding: .3rem .5rem; }
   .quote-surface * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

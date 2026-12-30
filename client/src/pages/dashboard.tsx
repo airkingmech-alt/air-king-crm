@@ -1,3 +1,4 @@
+import { getQuoteEquipment } from "@/data/pricebook";
 import { documentNumber } from "../../../shared/document-number";
 import { closedLeadStatuses, type ArchiveableLead } from "../../../shared/lead-archive";
 import { useLeadArchive } from "@/hooks/use-lead-archive";
@@ -73,7 +74,12 @@ export default function Dashboard() {
   // Group equipment by work order
   const equipmentByJob = unassignedWorkOrders.map((wo) => {
     const quote = quotes.find((q) => q.id === wo.quoteId);
-    const items = (quote?.options.find(option => option.tier === quote.selectedOption)?.equipmentItems || quote?.equipmentItems || []).map((id) => {const saved=catalog.data?.find(p=>p.id===id);return saved || {id,brand:"",model:id,category:"Equipment",description:"Review saved quote for equipment details",cost:0};});
+    const chosen = quote?.options.find(option => option.tier === quote.selectedOption)?.equipmentItems;
+    const selected = quote && chosen ? getQuoteEquipment(quote, quote.selectedOption) : [];
+    const items = (chosen || quote?.equipmentItems || []).map(id => {
+      const saved = selected.find(item => item.id === id) || catalog.data?.find(p => p.id === id);
+      return saved || {id,brand:"",model:id,category:"Equipment",description:"Review saved quote for equipment details",cost:0};
+    });
     return { workOrder: wo, quote, items };
   }).filter((job) => job.items.length > 0);
 

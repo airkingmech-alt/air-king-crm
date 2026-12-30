@@ -9,11 +9,12 @@ import { CustomerCombobox } from "@/components/customer-combobox";
 import { useData } from "@/context/data-context";
 import { useAuth } from "@/context/auth-context";
 import { pricebook } from "@/data/pricebook";
+import { useQuoteCatalog } from "@/hooks/use-quote-catalog";
 import { newHouseQuoteInput } from "@/lib/new-house-quote";
 import { readTakeoffRecovery, takeoffRecoveryKey } from "@/lib/new-house-recovery";
 import { Button } from "@/components/ui/button";
 
-const equipment=pricebook.filter(item=>item.brand==="Champion"||item.brand==="Guardian").map(item=>({...item,brand:item.brand as "Champion"|"Guardian"}));
+const equipment = pricebook.filter(item => item.brand === "Champion" || item.brand === "Guardian");
 
 export default function NewHouseQuote() {
   const { quotes, loadError } = useData();
@@ -46,6 +47,9 @@ function NewHouseQuoteForm({recoveryKey}:{recoveryKey:string}) {
   const saving=useRef(false);
   const finished=useRef(false);
   const readOnly=Boolean(snapshot&&!editing);
+  const initialState = recovery?.state || snapshot?.state;
+  const [useBaker, setUseBaker] = useState(initialState?.brand === "Grandaire");
+  const baker = useQuoteCatalog(started && !readOnly && useBaker);
   const clearRecovery=()=>{sessionStorage.removeItem(recoveryKey);};
   const discard=()=>{
     finished.current=true;
@@ -80,14 +84,16 @@ function NewHouseQuoteForm({recoveryKey}:{recoveryKey:string}) {
     </div>:<p>{customer?.name} · {property?.address}. Duct and trade allowances require supplier review.</p>}
     {started&&!readOnly&&<p className="text-sm">{approximateEfficiencyDisclosure} Equipment installation requirements remain subject to installer review.</p>}
     {started&&!readOnly&&<p className="text-sm">{recovery?"Recovered takeoff. ":""}Work is kept in this browser tab while you navigate or refresh. Save a Draft before closing the tab. Cancel discards this work.</p>}
-    {started&&<div className="crm-new-house"><NewHouseBuilder key={`${params?.id||`${customerId}:${propertyId}`}:${editing}`} equipment={equipment} ductItems={ductItems} initialState={recovery?.state||snapshot?.state} readOnly={readOnly} busy={busy} onStateChange={remember}
+    {started&&<div className="crm-new-house"><NewHouseBuilder key={`${params?.id||`${customerId}:${propertyId}`}:${editing}`} equipment={equipment}
+      baker={baker} onSupplierChange={supplier => setUseBaker(supplier === "Baker")}
+      ductItems={ductItems} initialState={initialState} readOnly={readOnly} busy={busy} onStateChange={remember}
       initialProject={{customer:customer?.name||"",address:[property?.address,property?.city,property?.state,property?.zip].filter(Boolean).join(", "),email:customer?.contacts[0]?.email||"",phone:customer?.contacts[0]?.phone||""}}
       onBuildQuote={async(project,lines,state)=>{
         if(saving.current||readOnly)return;
         saving.current=true;setBusy(true);setError("");
         try{
           if(!customer||!property||loadError)throw new Error("Customer records are unavailable. Refresh before saving.");
-          const input=newHouseQuoteInput(customer,property.id,project,lines,state);
+          const input=newHouseQuoteInput(customer,property.id,project,lines,state,baker.items);
           if(saved&&input.newHouseSnapshot)input.newHouseSnapshot.sourceQuoteId=saved.id;
           const quote=await createQuote(input);
           finished.current=true;

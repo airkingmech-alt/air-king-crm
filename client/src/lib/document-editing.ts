@@ -1,3 +1,4 @@
+import { ensureSupplier } from './supplier-equipment';
 import { INVOICE_ADDRESS_MAX, INVOICE_ADDRESS_MAX_LINES, normalizeInvoiceAddress } from "@shared/invoice-address";
 import { addOnFields, addOnServices, parseAddOnFields, quoteAddOnSnapshot, type QuoteAddOnFields } from "../../../shared/quote-addons";
 import { formatHomeownerEquipment } from "../../../shared/homeowner-equipment";
@@ -37,19 +38,21 @@ export function quoteEditForm(quote: Quote): QuoteEditForm {
     selectedAddOns: [...(quote.selectedAddOns || [])] };
 }
 export function recalculateQuoteOption(option: QuoteOptionForm, equipmentIds: string[], laborCost: string, materialsCost: string): QuoteOptionForm {
+  const supplierEquipment = option.supplierEquipment?.filter(item => equipmentIds.includes(item.id));
   if (option.manualConfiguration) {
     const changed = JSON.stringify(option.equipmentItems || []) !== JSON.stringify(equipmentIds);
-    return refreshManualOption({ ...option, equipmentItems: [...equipmentIds], rebateConfirmed: changed ? false : option.rebateConfirmed });
+    return refreshManualOption({ ...option, supplierEquipment, equipmentItems: [...equipmentIds], rebateConfirmed: changed ? false : option.rebateConfirmed });
   }
   const items = equipmentIds.map(id => {
-    const item = pricebook.find(candidate => candidate.id === id);
+    const item = supplierEquipment?.find(candidate => candidate.id === id) ?? pricebook.find(candidate => candidate.id === id);
     if (!item) throw new Error("An equipment model is no longer in the pricebook. Choose its replacement before recalculating.");
     return item;
   });
+  ensureSupplier(items, option.supplier);
   const modelsChanged = JSON.stringify(option.equipmentItems || []) !== JSON.stringify(equipmentIds);
   const laborWarrantyCost = modelsChanged ? 0 : (option.laborWarrantyCost || 0);
   const pricing = calculateQuotePricing(items.reduce((sum, item) => sum + item.cost, 0), editMoney(laborCost, "Labor cost") + laborWarrantyCost, editMoney(materialsCost, "Materials cost"));
-  return { ...option, laborWarrantyCost, rebateOffer: potentialChampionRebates(items), featureText: modelsChanged ? "" : option.featureText, equipmentItems: [...equipmentIds], equipment: items.map(item => item.model).join(" + "),
+  return { ...option, supplierEquipment, laborWarrantyCost, rebateOffer: potentialChampionRebates(items), featureText: modelsChanged ? "" : option.featureText, equipmentItems: [...equipmentIds], equipment: items.map(item => item.model).join(" + "),
     homeownerEquipment: items.map(formatHomeownerEquipment), equipmentSummary: items.map(formatHomeownerEquipment).join("\n"),
     efficiency: modelsChanged ? "Equipment-series efficiency to be reviewed" : option.efficiency, equipmentCost: pricing.equipmentCost,
     purchaseTax: pricing.purchaseTax, totalCost: pricing.totalCost, customerPrice: String(pricing.customerPrice) };
@@ -59,7 +62,7 @@ export function refreshManualOption(option: QuoteOptionForm): QuoteOptionForm {
   const result = buildManualQuoteOption({ ...manualOptionInput({ ...option, customerPrice: editMoney(option.customerPrice || "0", "Customer price"), features: option.featureText.split("\n") }),
     laborCost: editMoney(option.manualLaborText ?? String(option.laborCost ?? 0), "Option labor cost"),
     materialsCost: editMoney(option.manualMaterialsText ?? String(option.materialsCost ?? 0), "Option materials cost") });
-  const { rebateOffer: _rebate, customerPriceOverride: _override, ...base } = option;
+  const { rebateOffer: _rebate, customerPriceOverride: _override, supplierEquipment: _snapshots, ...base } = option;
   return { ...base, ...result, customerPrice: String(result.customerPrice), featureText: result.features.join("\n") };
 }
 export function quoteEditChanges(quote: Quote, form: QuoteEditForm) {
@@ -71,7 +74,7 @@ export function quoteEditChanges(quote: Quote, form: QuoteEditForm) {
   const options = form.options.map(({ featureText, manualLaborText, manualMaterialsText, ...option }) => {
     if (option.manualConfiguration) {
       const original = quote.options.find(o => o.tier === option.tier);
-      const configurationKeys = ["equipmentItems", "manualEquipment", "partsWarranty", "laborWarranty", "rebateConfirmed", "customerPriceOverride"] as const;
+      const configurationKeys = ["equipmentItems", "supplier", "supplierEquipment", "manualEquipment", "partsWarranty", "laborWarranty", "rebateConfirmed", "customerPriceOverride"] as const;
       const changed = !original || configurationKeys.some(key => JSON.stringify(option[key]) !== JSON.stringify(original[key])) || manualLaborText !== String(original.laborCost ?? 0) || manualMaterialsText !== String(original.materialsCost ?? 0);
       if (changed) {
         const updated = refreshManualOption({ ...option, featureText, manualLaborText, manualMaterialsText });

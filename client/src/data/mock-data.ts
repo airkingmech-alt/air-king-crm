@@ -106,6 +106,8 @@ export interface QuoteLineItem {
 export interface QuoteOption {
   homeownerEquipment?: string[];
   manualConfiguration?: boolean;
+  supplier?: import("../lib/supplier-equipment").QuoteSupplier;
+  supplierEquipment?: import("./pricebook").PricebookItem[];
   manualEquipment?: import("./pricebook").PricebookItem[];
   laborCost?: number;
   materialsCost?: number;

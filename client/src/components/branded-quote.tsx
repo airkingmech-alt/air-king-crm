@@ -1,5 +1,41 @@
 import airKingLogo from "@/assets/air-king-logo.jpg";
+import { homeownerEquipmentLines, type HomeownerOptionSource } from "@shared/homeowner-equipment";
 import "./branded-quote.css";
+
+const equipmentNames: Record<string, string> = {
+  AC: "air conditioner", "heat pump": "heat pump", coil: "evaporator coil",
+  furnace: "furnace", "air handler": "air handler", "electric heat kit": "electric heat kit",
+};
+const comparisonOrder = Object.keys(equipmentNames);
+
+// Use only the saved homeowner wording. Retain all unrecognized and custom lines verbatim.
+function equipmentTag(line: string) {
+  const match = /^(?:(.+) )?(Champion|Guardian|Grandaire) (AC|coil|furnace|heat pump|air handler|electric heat kit)$/.exec(line);
+  if (!match) return { name: line, detail: "", order: -1 };
+  const [, specs, brand, kind] = match;
+  const parts = specs ? specs.split(", ") : [];
+  if (parts.some(part => !/^\d[\d,.]*(?:-ton|\+? SEER2?|% efficient| BTU| kW)$/.test(part))) {
+    return { name: line, detail: "", order: -1 };
+  }
+  const detail = parts.map(part => part.replace(/-ton$/, part === "1-ton" ? " ton" : " tons")).join(" · ");
+  return { name: `${brand} ${equipmentNames[kind]}`, detail, order: comparisonOrder.indexOf(kind) };
+}
+
+export function QuoteEquipmentTags({ option }: { option: HomeownerOptionSource }) {
+  const lines = homeownerEquipmentLines(option);
+  if (!lines.length) return option.equipment ? <p className="text-sm">Equipment details available on request</p> : null;
+  const tags = lines.map(line => ({ line, ...equipmentTag(line) }));
+  // Align comparable rows even when a duplicate option had items removed and added again.
+  if (tags.every(tag => tag.order >= 0)) tags.sort((a, b) => a.order - b.order);
+  return <ul className="quote-equipment-tags" aria-label="Included equipment">
+    {tags.map((tag, index) => (
+      <li key={index} title={tag.line}>
+        <strong>{tag.name}</strong>
+        {tag.detail && <span>{tag.detail}</span>}
+      </li>
+    ))}
+  </ul>;
+}
 
 export function QuoteHeader({ number, title, customerName, status, createdAt }: {
   number: string; title: string; customerName: string; status: string; createdAt?: string;

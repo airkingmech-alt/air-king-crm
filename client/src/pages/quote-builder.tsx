@@ -107,18 +107,19 @@ export default function Quotes() {
                     </p>
                     {quote.newHouseSnapshot && <Link className="text-sm underline" href={`/quotes/new-house/${quote.id}`}>View saved new-house takeoff</Link>}
                   </div>
-                  <div className="flex flex-col items-end gap-2">
-                    <div className="flex gap-1.5">
+                  <div className="flex min-w-0 max-w-full flex-col items-end gap-2">
+                    <div className="flex max-w-full flex-wrap justify-end gap-2">
                       {quote.options.map((opt) => (
-                        <div key={opt.tier} className="text-center">
+                        <div key={opt.tier} className="min-w-0 max-w-44 text-center">
                           <Badge
                             variant={opt.isPopular ? "default" : "outline"}
-                            className="text-[10px] mb-1"
+                            className="mb-1 max-w-full whitespace-normal break-words text-xs [overflow-wrap:anywhere]"
                           >
                             {opt.manualConfiguration ? opt.label : opt.tier}
                             {opt.isPopular && " ★"}
                           </Badge>
-                          <p className="text-xs font-semibold">
+                          {opt.supplier && <p className="text-xs text-muted-foreground">{opt.supplier === "Baker" ? "Baker · Grandaire" : "Kearney"}</p>}
+                          <p className="text-sm font-semibold">
                             {fmtCurrency(opt.customerPrice)}
                           </p>
                         </div>

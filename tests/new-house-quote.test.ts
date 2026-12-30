@@ -45,3 +45,30 @@ test('new-house flow generates four approximate 80% options without certificatio
  assert.ok(quote.options.every(o=>o.efficiency.startsWith('Approx.')&&o.features.some(f=>f.includes('An AHRI-certified rating is not represented'))));
  assert.equal(quote.options[3].equipmentItems?.[1],selected[1].id);
 });
+
+test("Baker takeoffs use only selected, priced Grandaire equipment and keep the quote private", () => {
+  const catalog = [
+    {id:"11111111-1111-4111-8111-111111111111",brand:"Grandaire",category:"Condenser",model:"DEMO-AC",cost:1201.25,tonnage:2.5,description:"Synthetic outdoor unit"},
+    {id:"22222222-2222-4222-8222-222222222222",brand:"Grandaire",category:"Evaporator Coil",model:"DEMO-COIL",cost:401.75,tonnage:2.5,description:"Synthetic indoor coil"},
+    {id:"33333333-3333-4333-8333-333333333333",brand:"Grandaire",category:"Heat Pump",model:"DEMO-HP",cost:1500,description:"Unused item"},
+  ] satisfies typeof pricebook;
+  const takeoff = catalog.slice(0,2).map((item,id)=>({id,category:"Equipment",description:item.description,equipmentId:item.id,qty:2,unit:"EA",cost:item.cost}));
+  const state = {brand:"Grandaire",equipmentCategory:"Evaporator Coil",equipmentTons:"2.5",equipmentLines:takeoff};
+  const input = newHouseQuoteInput(customer,"qa-property",project,[...takeoff,...lines.slice(2)],state,catalog);
+  assert.deepEqual(input.supplierEquipment,catalog.slice(0,2));
+  assert.deepEqual(input.equipmentItems,[catalog[0].id,catalog[0].id,catalog[1].id,catalog[1].id]);
+  assert.equal(input.equipmentCost,3206);
+  const quote = buildQuoteDraft(input,"Q-Baker","2026-10-27");
+  assert.equal(quote.options.length,1);
+  assert.equal(quote.options[0].customerPrice,calculateQuotePricing(3206,3120,30.75).customerPrice);
+  assert.equal(quote.newHouseSnapshot?.state.equipmentTons,"2.5");
+  const visible = JSON.stringify(publicFields("quote",quote));
+  assert.doesNotMatch(visible,/supplierEquipment|1201\.25|401\.75|DEMO-HP|newHouseSnapshot/);
+  assert.throws(()=>newHouseQuoteInput(customer,"qa-property",project,takeoff,state,[]),/pricebook/);
+  assert.throws(()=>newHouseQuoteInput(customer,"qa-property",project,takeoff,{brand:"Champion"},catalog),/pricebook/);
+  assert.throws(()=>newHouseQuoteInput(customer,"qa-property",project,[...takeoff,lines[0]],state,catalog),/pricebook/);
+  catalog[0].cost=0;
+  assert.equal(input.supplierEquipment?.[0].cost,1201.25);
+  assert.throws(()=>newHouseQuoteInput(customer,"qa-property",project,takeoff,state,catalog),/pricebook/);
+  assert.throws(()=>newHouseQuoteInput(customer,"qa-property",project,[{...takeoff[0],cost:0},takeoff[1]],state,catalog),/pricebook/);
+});

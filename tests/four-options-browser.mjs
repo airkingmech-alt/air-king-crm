@@ -36,7 +36,7 @@ try {
   for(let i=0;i<4;i++){await evaluate(`document.querySelectorAll('.quote-option')[${i}].click()`);assert.ok(await evaluate(`document.querySelectorAll('.quote-option')[${i}].className.includes('ring-2')`));}
   assert.ok(await evaluate("document.body.innerText.includes('An AHRI-certified rating is not represented unless specifically provided')"));
   assert.ok(await evaluate("document.body.innerText.includes('$465 base total or $565 bonus total') && document.body.innerText.includes('60 calendar days')"));
-  assert.ok(await evaluate("!document.body.innerText.includes('Z9ET080B12SMPS1') && document.body.innerText.includes('80,000 BTU Champion furnace') && document.body.innerText.includes('$9,454.76') && document.body.innerText.includes('97%')"));
+  assert.ok(await evaluate("!document.body.innerText.includes('Z9ET080B12SMPS1') && document.body.innerText.includes('$9,454.76') && Array.from(document.querySelectorAll('.quote-equipment-tags li')).some(el => el.querySelector('strong').innerText === 'Champion furnace' && el.querySelector('span')?.innerText === '97% efficient · 80,000 BTU')"));
   await writeFile('/tmp/four-options-desktop.png',Buffer.from((await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true})).data,'base64'));
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.quote-options')).gridTemplateColumns.split(' ').length"),1);
