@@ -1,6 +1,7 @@
 "use client";
 
 import { calculateQuotePricing } from "@/lib/quote-pricing";
+import { coolingSizes, quoteSizing, selectedCoolingTons } from "@/lib/quote-equipment-size";
 import { equipmentLabel, type QuoteSupplier } from "@/lib/supplier-equipment";
 import type { Brand, PricebookItem as Equipment } from "@/data/pricebook";
 
@@ -53,14 +54,16 @@ export default function NewHouseBuilder({equipment: kearney,baker,onSupplierChan
     onSupplierChange?.(supplier);
     setBrand(next);
     setEquipmentModel("");
-    setEquipmentTons("");
   };
   const brandItems = equipment.filter(x => x.brand === brand);
   const equipmentCategories = Array.from(new Set(brandItems.map(x => x.category)));
   const category = equipmentCategories.find(c => c === equipmentCategory) ?? equipmentCategories[0];
   const typeItems = brandItems.filter(x => x.category === category);
-  const sizes = category === "Furnace" ? [] : Array.from(new Set(typeItems.flatMap(x => x.tonnage ? [x.tonnage] : []))).sort((a,b) => a-b);
-  const matchingEquipment = typeItems.filter(x => !equipmentTons || !sizes.length || String(x.tonnage) === equipmentTons);
+  const sizes = coolingSizes(brandItems);
+  const inferredTons = selectedCoolingTons(equipmentLines.map(line => equipment.find(x => x.id === line.equipmentId)));
+  const sizing = quoteSizing(equipmentTons, inferredTons);
+  const blower = category === "Furnace" ? sizing.blower : undefined;
+  const matchingEquipment = typeItems.filter(sizing.matches);
   const selectedEquipment = matchingEquipment.find(x => x.model === equipmentModel) ?? matchingEquipment[0];
   const loading = isBaker && !!baker?.loading;
   const catalogError = isBaker && baker?.error;
@@ -130,14 +133,19 @@ export default function NewHouseBuilder({equipment: kearney,baker,onSupplierChan
     for(const [field,label,pattern] of [["plumberAllowance","Plumbing subcontractor",/plumb(?:er|ing).{0,25}?\$?(\d+(?:\.\d+)?)/],["craneAllowance","Crane allowance",/crane.{0,20}?\$?(\d+(?:\.\d+)?)/],["permitAllowance","Permit allowance",/permit.{0,20}?\$?(\d+(?:\.\d+)?)/]] as const){const value=number(pattern);if(value!==null)add(field,label,value,money.format(value));}
     for(const option of electricalOptions){const keyword:Record<string,RegExp>={disconnect:/disconnect/,whip:/electrical whip|hvac whip/,thermostat:/thermostat/,lowVoltage:/low[- ]voltage|control wire/,surge:/surge protector/,electrician:/electrician|electrical subcontractor/};if(keyword[option.id].test(text)){add(`electrical:${option.id}`,option.name,true,"Include");const costMatch=number(new RegExp(`${keyword[option.id].source}.{0,25}?(?:at|cost|allowance)?\\s*\\$?(\\d+(?:\\.\\d+)?)`));if(costMatch!==null)add(`electricalCost:${option.id}`,`${option.name} cost`,costMatch,money.format(costMatch));}}
     const brandName=/grand\s*aire?|baker/.test(text)?"Grandaire":/champion/.test(text)?"Champion":/guardian/.test(text)?"Guardian":brand;const ton=number(/(\d(?:\.5)?)\s*ton/);const capacity=ton?String(Math.round(ton*12)).padStart(2,"0"):"";const categories:[RegExp,string][]=[[/heat pump/,"Heat Pump"],[/air conditioner|\bac\b|condenser/,"Condenser"],[/air handler/,"Air Handler"],[/evaporator coil|\bcoil\b/,"Evaporator Coil"],[/furnace/,"Furnace"]];const added=new Set<string>();
-    for(const [keyword,category] of categories){if(!keyword.test(text)||brandName==="Grandaire")continue;let match:Equipment|undefined;if(category==="Furnace"){const btu=number(/(40|60|80|100|120|130)(?:000|k)?\s*(?:btu)?/);const efficiency=/96%|high[- ]efficiency/.test(text)?/Z9|RG19/:/80%/.test(text)?/Z8|RL18/:null;match=equipment.find(x=>x.brand===brandName&&x.category===category&&(!btu||x.model.includes(String(btu).padStart(3,"0")))&&(!efficiency||efficiency.test(x.model)));}else match=equipment.find(x=>x.brand===brandName&&x.category===category&&(!capacity||x.model.includes(capacity)));if(match&&!added.has(match.model)){added.add(match.model);add("addEquipment",`${match.brand} ${match.category}`,match.model,`${match.model} • ${money.format(match.cost)}`,{model:match.model,cost:match.cost});}}
+    const named = equipment.filter(item => text.includes(item.model.toLowerCase()));
+    const voiceSize = quoteSizing(equipmentTons, ton || selectedCoolingTons(named) || inferredTons);
+    const voiceItems = equipment.filter(item => item.category !== "Furnace" || voiceSize.matches(item));
+    for(const [keyword,category] of categories){if(!keyword.test(text)||brandName==="Grandaire")continue;let match:Equipment|undefined;if(category==="Furnace"){const btu=number(/(40|60|80|100|120|130)(?:000|k)?\s*(?:btu)?/);const efficiency=/96%|high[- ]efficiency/.test(text)?/Z9|RG19/:/80%/.test(text)?/Z8|RL18/:null;match=voiceItems.find(x=>x.brand===brandName&&x.category===category&&(!btu||x.model.includes(String(btu).padStart(3,"0")))&&(!efficiency||efficiency.test(x.model)));}else match=equipment.find(x=>x.brand===brandName&&x.category===category&&(!capacity||x.model.includes(capacity)));if(match&&!added.has(match.model)){added.add(match.model);add("addEquipment",`${match.brand} ${match.category}`,match.model,`${match.model} • ${money.format(match.cost)}`,{model:match.model,cost:match.cost});}}
     // Grandaire has multiple same-size models. Accept an exact spoken model
     // only, and never reach into the other supplier's catalog.
-    for(const item of equipment){if(text.includes(item.model.toLowerCase())&&!added.has(item.model)){added.add(item.model);add("addEquipment",`${item.brand} ${item.category}`,item.model,`${item.model} • ${money.format(item.cost)}`,{model:item.model,cost:item.cost});}}
+    for(const item of named){if(voiceItems.includes(item)&&!added.has(item.model)){added.add(item.model);add("addEquipment",`${item.brand} ${item.category}`,item.model,`${item.model} • ${money.format(item.cost)}`,{model:item.model,cost:item.cost});}}
     return changes;
   };
   const applyVoice=(changes:VoiceChange[])=>{
-    const equipmentToAdd=changes.filter(x=>x.field==="addEquipment").map(change=>equipment.find(x=>x.model===change.value)).filter((x):x is Equipment=>Boolean(x));
+    const requested=changes.filter(x=>x.field==="addEquipment").map(change=>equipment.find(x=>x.model===change.value)).filter((x):x is Equipment=>Boolean(x));
+    const currentSize = quoteSizing(equipmentTons, selectedCoolingTons(requested) ?? inferredTons);
+    const equipmentToAdd = requested.filter(item => item.category !== "Furnace" || currentSize.matches(item));
     if(equipmentToAdd.length)setEquipmentLines(previous=>[...previous,...equipmentToAdd.map(item=>({id:nextId.current++,category:"Equipment",description:equipmentLabel(item),equipmentId:item.id,qty:1,unit:"EA",cost:Number(changes.find(x=>x.field==="addEquipment"&&x.value===item.model)?.data?.cost??item.cost)}))]);
     for(const change of changes){if(["customer","address"].includes(change.field))continue;const value=change.value;switch(change.field){case"customer":setProject(previous=>({...previous,customer:String(value)}));break;case"address":setProject(previous=>({...previous,address:String(value)}));break;case"squareFeet":setProject(previous=>({...previous,squareFeet:String(value)}));break;case"floors":setProject(previous=>({...previous,floors:String(value)}));break;case"foundation":setProject(previous=>({...previous,foundation:String(value)}));break;case"supplyRuns":setSupplyRuns(Number(value));break;case"returnRuns":setReturnRuns(Number(value));break;case"ventType":setVentType(value as VentType);break;case"ventFeet":setVentFeet(Number(value));break;case"ventUnitCost":setVentUnitCost(Number(value));break;case"pvcFeet":setPvcFeet(Number(value));break;case"pvcUnitCost":setPvcUnitCost(Number(value));break;case"pvcFittings":setPvcFittings(Number(value));break;case"gasAllowance":setGasAllowance(Number(value));break;case"supplyQty":setSupplyQty(Number(value));break;case"returnQty":setReturnQty(Number(value));break;case"filterQty":setFilterQty(Number(value));break;case"crewDays":setCrewDays(Number(value));break;case"crewDayCost":setCrewDayCost(Number(value));break;case"plumberAllowance":setPlumberAllowance(Number(value));break;case"craneAllowance":setCraneAllowance(Number(value));break;case"permitAllowance":setPermitAllowance(Number(value));break;default:if(change.field.startsWith("mj:"))setManualJ(previous=>({...previous,[change.field.split(":")[1]]:Number(value)}));if(change.field.startsWith("electrical:"))setElectrical(previous=>({...previous,[change.field.split(":")[1]]:true}));if(change.field.startsWith("electricalCost:"))setElectricalCosts(previous=>({...previous,[change.field.split(":")[1]]:Number(value)}));}}
   };
@@ -163,20 +171,24 @@ export default function NewHouseBuilder({equipment: kearney,baker,onSupplierChan
                 </select>
               </label>
               <label className="min-w-0">Equipment type
-                <select style={{fontSize:14}} value={category || ""} disabled={!equipmentCategories.length} onChange={e=>{setEquipmentCategory(e.target.value);setEquipmentModel("");setEquipmentTons("")}}>
+                <select style={{fontSize:14}} value={category || ""} disabled={!equipmentCategories.length} onChange={e=>{setEquipmentCategory(e.target.value);setEquipmentModel("")}}>
                   {equipmentCategories.map(x => <option key={x} value={x}>{x === "Condenser" ? "Air conditioner" : x === "Heat Strip" ? "Electric heat kit" : x}</option>)}
                 </select>
               </label>
-              {!!sizes.length && <label className="min-w-0">Size
+              {!!sizes.length && <label className="min-w-0">Cooling size
                 <select style={{fontSize:14}} value={equipmentTons} onChange={e=>{setEquipmentTons(e.target.value);setEquipmentModel("")}}>
                   <option value="">All sizes</option>
                   {sizes.map(t => <option key={t} value={t}>{t} ton</option>)}
+                  {equipmentTons && !sizes.includes(Number(equipmentTons)) && <option value={equipmentTons}>{equipmentTons} ton</option>}
                 </select>
               </label>}
               {loading ? <p className="wide" role="status">Loading Baker equipment…</p> :
                 catalogError ? <p className="wide" role="alert">{catalogError} <button type="button" className="underline" onClick={baker?.retry}>Retry</button></p> :
                 !brandItems.length ? <p className="wide" role="status">No priced {brand} equipment available. Check the Price Book.</p> :
-                <label className="wide min-w-0">Model and unit cost
+                !matchingEquipment.length ? <p className="wide" role="status">{blower
+                  ? "No " + brand + " furnace with a " + blower + "-ton blower is listed."
+                  : "No matching models. Check the cooling size or equipment type."}</p> :
+                <label className="wide min-w-0">Model and unit cost{blower && " · " + blower + "-ton blower"}
                   <select style={{fontSize:14}} value={selectedEquipment?.model || ""} onChange={e=>setEquipmentModel(e.target.value)}>
                     {matchingEquipment.map(x => <option key={x.id} value={x.model}>{equipmentLabel(x)} · {money.format(x.cost)}</option>)}
                   </select>

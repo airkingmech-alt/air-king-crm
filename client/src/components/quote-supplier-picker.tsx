@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useQuoteCatalog } from "@/hooks/use-quote-catalog";
 import { equipmentLabel, equipmentOrder, type QuoteSupplier } from "@/lib/supplier-equipment";
+import { coolingSizes, quoteSizing, selectedCoolingTons } from "@/lib/quote-equipment-size";
 import { pricebook, type EquipmentCategory, type PricebookItem } from "@/data/pricebook";
 import { fmtCurrencyExact } from "@/data/mock-data";
 
@@ -13,8 +14,9 @@ const typeLabels: Record<EquipmentCategory,string> = {
 };
 const kearney = pricebook.filter(i => i.model !== "RG19080C20MPS1" && i.cost > 0).sort(equipmentOrder);
 const control = "block mt-1 w-full min-w-0 rounded-md border border-input bg-background px-2 py-2 text-sm font-normal";
-export function QuoteSupplierPicker({ label, supplier, ids, onSwitch, onAdd, hasEquipment }: {
+export function QuoteSupplierPicker({ label, supplier, ids, snapshots, onSwitch, onAdd, hasEquipment }: {
   label: string; supplier: QuoteSupplier; ids: string[]; hasEquipment: boolean;
+  snapshots?: PricebookItem[];
   onSwitch: (supplier: QuoteSupplier) => void; onAdd: (item: PricebookItem) => void;
 }) {
   const [search, setSearch] = useState("");
@@ -24,13 +26,14 @@ export function QuoteSupplierPicker({ label, supplier, ids, onSwitch, onAdd, has
   const baker = supplier === "Baker";
   const catalog = useQuoteCatalog(baker);
   const switchTo = (next: QuoteSupplier) => {
-    setPending(undefined); setSearch(""); setSize(""); setBrand("Champion"); onSwitch(next);
+    setPending(undefined); setSearch(""); setBrand("Champion"); onSwitch(next);
   };
   const products = baker ? catalog.items : kearney.filter(i => brand === "All" || i.brand === brand);
-  const sized = ["Condenser","Heat Pump","Air Handler","Evaporator Coil"];
-  const sizes = Array.from(new Set(products.flatMap(i => i.tonnage && sized.includes(i.category) ? [i.tonnage] : []))).sort((a,b) => a-b);
+  const sizes = coolingSizes(products);
+  const selected = ids.map(id => snapshots?.find(i => i.id === id) ?? (baker ? catalog.items : kearney).find(i => i.id === id));
+  const sizing = quoteSizing(size, selectedCoolingTons(selected));
   const terms = search.trim().toLowerCase().split(/\s+/);
-  const choices = products.filter(i => !ids.includes(i.id) && (!size || !sized.includes(i.category) || i.tonnage === Number(size))
+  const choices = products.filter(i => !ids.includes(i.id) && sizing.matches(i)
     && terms.every(term => [equipmentLabel(i), i.description, i.supplierSku].join(" ").toLowerCase().includes(term)));
   return <div className="min-w-0 space-y-3">
     <fieldset className="min-w-0">
@@ -55,12 +58,13 @@ export function QuoteSupplierPicker({ label, supplier, ids, onSwitch, onAdd, has
     {!catalog.error && !catalog.loading && <>
       <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
         {!baker && <label className="min-w-0 text-sm font-medium">Kearney brand
-          <select className={control} value={brand} onChange={e=>{ setBrand(e.target.value);setSize(""); }}>
+          <select className={control} value={brand} onChange={e=>setBrand(e.target.value)}>
             <option>Champion</option><option>Guardian</option><option value="All">All brands</option>
           </select></label>}
         <label className="min-w-0 text-sm font-medium">Cooling size
           <select aria-label={label+" cooling size"} className={control} value={size} onChange={e=>setSize(e.target.value)}>
             <option value="">All sizes</option>{sizes.map(n=><option value={n} key={n}>{n} ton</option>)}
+            {size && !sizes.includes(Number(size)) && <option value={size}>{size} ton</option>}
           </select></label>
         <label className="col-span-2 block min-w-0 flex-1 text-sm font-medium">Search equipment
           <Input value={search} onChange={e=>setSearch(e.target.value)} className="mt-1 font-normal" placeholder="Model, size or description" /></label>
@@ -68,15 +72,20 @@ export function QuoteSupplierPicker({ label, supplier, ids, onSwitch, onAdd, has
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         {(Object.keys(typeLabels) as EquipmentCategory[]).filter(type=>products.some(i=>i.category===type)).map(type=>{
           const list = choices.filter(i=>i.category===type);
+          const blower = type === "Furnace" ? sizing.blower : undefined;
+          const unavailable = blower && !products.some(i=>i.category==="Furnace" && sizing.matches(i));
           return <label className="block min-w-0 text-sm font-medium" key={type}>{typeLabels[type]}
+            {blower && <span className="font-normal text-muted-foreground"> · {blower}-ton blower</span>}
             <select aria-label={label+" add "+type} value="" disabled={!list.length} className={control}
               onChange={e=>{ const item=list.find(i=>i.id===e.target.value); if(item) {onAdd(item);setSearch("");} }}>
-              <option value="">{list.length ? "Choose "+typeLabels[type].toLowerCase()+"…" : "No matching models"}</option>
+              <option value="">{list.length ? "Choose "+typeLabels[type].toLowerCase()+"…" : unavailable ? "No "+blower+"-ton blower listed" : "No matching models"}</option>
               {list.map(item=><option value={item.id} key={item.id}>{equipmentLabel(item)} · {fmtCurrencyExact(item.cost)}</option>)}
             </select>
           </label>;
         })}
       </div>
+      {sizing.blower && selected.some(i=>i?.category==="Furnace" && !sizing.matches(i)) &&
+        <p role="status" className="text-sm text-amber-800">Check the furnace already added. The current cooling size calls for a {sizing.blower}-ton blower.</p>}
       {baker && <p className="text-xs text-muted-foreground">Only priced models are listed. Confirm the equipment match and cabinet fit before sending.</p>}
     </>}
   </div>;

@@ -57,7 +57,7 @@ function EquipmentEditor({ option, initialIds, labor, materials, onApply }: { op
     <summary className="cursor-pointer font-medium">Change equipment / recalculate price</summary>
     <div className="mt-3 min-w-0 space-y-3">
       <p className="text-xs text-muted-foreground">New selections use current costs. Existing Baker selections keep their saved cost until removed and reselected. Review equipment fit and warranty coverage when changing models.</p>
-      <QuoteSupplierPicker label={option.tier} supplier={supplier} ids={ids}
+      <QuoteSupplierPicker label={option.tier} supplier={supplier} ids={ids} snapshots={snapshots}
         hasEquipment={!!(ids.length || (!reset && (option.manualEquipment?.length || option.customerPriceOverride)))}
         onSwitch={next => { setSupplier(next); setIds([]); setSnapshots([]); setReset(true); setError(""); }}
         onAdd={item => { setIds([...ids,item.id]); if(item.brand==="Grandaire") setSnapshots([...snapshots,item]); }} />

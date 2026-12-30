@@ -1,6 +1,7 @@
 import type { EquipmentCategory, PricebookItem } from '../data/pricebook';
 import { needsCatalogPrice, type CatalogMetadata } from '../../../shared/pricebook-catalog';
 import { formatHomeownerEquipment } from '../../../shared/homeowner-equipment';
+import { blowerTons } from './quote-equipment-size';
 
 export type QuoteSupplier = 'Kearney' | 'Baker';
 export interface SupplierRow {
@@ -44,7 +45,8 @@ export function equipmentLabel(item: PricebookItem) {
     ? item.cabinetWidth + '" wide' : '';
   const style = item.description.match(/\b(Power-V|Cased|Two-Stage|Single-Stage|Apartment)\b/i)?.[0];
   const heatKitFit = item.category === 'Heat Strip' ? item.description.match(/WBHL.*/)?.[0] : undefined;
-  const details = [formatHomeownerEquipment(item), width, style, heatKitFit, item.model].filter(Boolean);
+  const blower = blowerTons(item);
+  const details = [blower && blower + '-ton blower', formatHomeownerEquipment(item), width, style, heatKitFit, item.model].filter(Boolean);
   return details.join(' · ');
 }
 export function equipmentOrder(a: PricebookItem, b: PricebookItem) {

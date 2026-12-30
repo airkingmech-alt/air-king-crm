@@ -64,7 +64,7 @@ function OptionCard({ option, index, canDuplicate, onChange, onDuplicate, onRemo
     <CardContent className="min-w-0 space-y-4">
       <Label className="block">Option name<Input aria-label={`Option ${index + 1} name`} className="mt-1" maxLength={200} value={option.label} onChange={e => onChange({ label: e.target.value })} /></Label>
       <div className="space-y-2">
-        <QuoteSupplierPicker label={`Option ${index + 1}`} supplier={supplier} ids={option.equipmentItems}
+        <QuoteSupplierPicker label={`Option ${index + 1}`} supplier={supplier} ids={option.equipmentItems} snapshots={option.supplierEquipment}
           hasEquipment={!!(option.equipmentItems.length || manualItems.length || option.override || manualOpen)}
           onSwitch={next => {
             setManualOpen(false); setManualError("");

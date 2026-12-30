@@ -31,8 +31,15 @@ function equipment(id, model, cost, isCoil) {
     },
   };
 }
+function furnace(id, model) {
+  const item = equipment(id, model, 23456, false);
+  return {...item, name: "Synthetic gas furnace", metadata: {...item.metadata,
+    subcategory: "Gas Furnaces", tonnage: undefined, tier: undefined, input_btuh: 55000, afue_percent: 96}};
+}
 const rows = [equipment(ac, "TESTAC30", 12345, false), equipment(coil, "TESTCOIL30", 5678, true),
-  equipment(unpriced, "TESTUNPRICED30", 0, true)];
+  equipment(unpriced, "TESTUNPRICED30", 0, true),
+  furnace("10000000-0000-4000-9000-000000000004", "WFER055A036A"),
+  furnace("10000000-0000-4000-9000-000000000005", "WFER055A048A")];
 let vite, chrome, ws;
 try {
   await writeFile(file("index.html"), `<meta name="viewport" content="width=device-width, initial-scale=1">
@@ -78,8 +85,15 @@ try {
     import {Router,Route} from "wouter";
     import CustomerDocument from "@/pages/customer-document";
     import {ManualQuoteBuilder} from "@/components/manual-quote-builder";
+    import NewHouseBuilder from "@/components/new-house/new-house-builder";
+    import {pricebook} from "@/data/pricebook";
+    import {useQuoteCatalog} from "@/hooks/use-quote-catalog";
     import "@/index.css";
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
+    function House(){
+      return <NewHouseBuilder equipment={pricebook} baker={useQuoteCatalog(true)}
+        initialState={{active:"equipment"}} ductItems={[]} onBuildQuote={()=>{}}/>;
+    }
     function App(){
       const [saved,setSaved]=useState(()=>JSON.parse(sessionStorage.getItem("draft")||"null"));
       if(!saved)return <div className="p-4 max-w-5xl mx-auto"><ManualQuoteBuilder
@@ -88,7 +102,9 @@ try {
         document:{...saved,number:"TEST",scope:saved.laborDescription}});
       return <Router hook={()=>["/synthetic",()=>{}]}><Route path="/:token"><CustomerDocument/></Route></Router>;
     }
-    createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);
+    createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>
+      {location.search === "?newhouse" ? <House/> : <App/>}
+    </QueryClientProvider>);
   `);
   vite = await createServer({
     configFile: false, root: path.join(root, "client"), plugins: [react()],
@@ -154,20 +170,34 @@ try {
     await evaluate(`${button}.click()`);
   }
   const field = (index, category) => `document.querySelector('select[aria-label="Option ${index} add ${category}"]')`;
-  async function select(index, category, value) {
-    const el = field(index, category);
+  const select = (index, category, value) => choose(field(index, category), value);
+  async function choose(el, value) {
     await waitFor(`${el}?.querySelector('option[value="${value}"]:not(:disabled)') != null`);
     await evaluate(`(()=>{const el=${el};el.value="${value}";el.dispatchEvent(new Event("change",{bubbles:true}))})()`);
+  }
+  async function checkOptions(el, text) {
+    const labels = await evaluate(`Array.from(${el}.options).filter(o=>o.value).map(o=>o.text)`);
+    assert.ok(labels.length && labels.every(label => label.includes(text)), "Expected only " + text + " in " + labels);
   }
   await send("Runtime.enable");
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", {width:390,height:844,deviceScaleFactor:1,mobile:true});
-  await send("Page.navigate", {url:`${vite.resolvedUrls.local[0]}${path.basename(fixture)}/index.html`});
+  const url = `${vite.resolvedUrls.local[0]}${path.basename(fixture)}/index.html`;
+  await send("Page.navigate", {url});
   await click('[data-testid="add-quote-option"]');
   await select(1, "Condenser", "chp-xc336");
+  await checkOptions(field(1, "Furnace"), "3-ton blower");
+  const cooling = 'document.querySelector(\'select[aria-label="Option 1 cooling size"]\')';
+  await choose(cooling, "3.5");
+  await checkOptions(field(1, "Furnace"), "4-ton blower");
+  await checkOptions(field(1, "Evaporator Coil"), "3.5-ton");
+  await choose(cooling, "2");
+  assert.ok(await evaluate(`${field(1, "Furnace")}.disabled`), "No 2-ton blower should be offered");
+  await choose(cooling, "3");
   await click('[data-testid="add-quote-option"]');
   await click('button[aria-label="Option 2 Baker"]');
   await select(2, "Condenser", ac);
+  await checkOptions(field(2, "Furnace"), "3-ton blower");
   const coilOptions = await evaluate(`Array.from(${field(2,"Evaporator Coil")}.options).filter(o=>!o.disabled&&o.value).map(o=>o.value)`);
   assert.deepEqual(coilOptions, [coil], "Baker shows only priced Grandaire coils");
   await select(2, "Evaporator Coil", coil);
@@ -197,8 +227,24 @@ try {
   assert.doesNotMatch(await evaluate("document.body.innerText"), /Baker|Kearney|TESTAC30|TESTCOIL30|TESTUNPRICED30|XC336E2S11|\$180\.23/i);
   const pdf = await send("Page.printToPDF", {printBackground:true});
   assert.equal(Buffer.from(pdf.data,"base64").subarray(0,4).toString(), "%PDF");
+  await send("Emulation.setEmulatedMedia", {media:"screen"});
+  await send("Page.navigate", {url:url + "?newhouse"});
+  const house = label => `Array.from(document.querySelectorAll('.nh-grid label')).find(l=>l.textContent.trim().startsWith("${label}"))?.querySelector('select')`;
+  const size = house("Cooling size"), type = house("Equipment type"), model = house("Model and unit cost");
+  await choose(size, "3.5");
+  await checkOptions(model, "3.5-ton");
+  await choose(type, "Furnace");
+  assert.equal(await evaluate(`${size}.value`), "3.5");
+  await checkOptions(model, "4-ton blower");
+  await choose(size, "2");
+  assert.ok(await evaluate(`!${model} && !document.body.innerText.includes("Add Equipment")`));
+  await choose(house("Supplier and brand"), "Grandaire");
+  await choose(size, "2.5");
+  await checkOptions(model, "3-ton blower");
+  await choose(type, "Evaporator Coil");
+  await checkOptions(model, "2.5-ton");
   assert.deepEqual(errors, []);
-  console.log("PASS: independent supplier options, priced-only equipment, draft reload, mobile layout and customer PDF.");
+  console.log("PASS: supplier options, blower matching in both builders, priced equipment, draft reload, mobile layout and customer PDF.");
 } finally {
   ws?.close();
   chrome?.kill();
